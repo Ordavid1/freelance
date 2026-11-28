@@ -260,6 +260,35 @@ test('triage works without Slack configured and does not touch the Slack card', 
   await db.collection('supportSlackOutbox').doc(slackJob).set({ type: 'message', conversationId: 'support', messageId: 'm1', state: 'pending', attempts: 0, nextAt: 0, leaseUntil: 0 });
   assert.equal(await processSlackJob(slackJob), 'skipped');
   assert.equal(db.docs('supportSlackOutbox')[slackJob].state, 'pending');
+  assert.ok(db.docs('supportSlackOutbox')[slackJob].nextAt > Date.now(), 'a waiting Slack job is pushed back, not left due');
+});
+
+test('with Slack off, a pile of older waiting Slack jobs cannot starve the triage jobs behind it in the sweep', async () => {
+  setup({ slack: false });
+  for (let i = 0; i < 30; i++) {
+    await db.collection('supportSlackOutbox').doc(`old-${i}`).set({ type: 'message', conversationId: 'support', messageId: `m${i}`, state: 'pending', attempts: 0, nextAt: i, leaseUntil: 0 });
+  }
+  const { id } = await submit(undefined, { run: false });
+  // The after-response kick was lost; only the sweep can reach the triage job. The fake database has no range queries, so this
+  // replays the sweep's own selection (processDueSlackJobs): the oldest 25 due jobs by nextAt, each through processSlackJob.
+  const sweep = async () => {
+    const due = Object.entries(db.docs('supportSlackOutbox')).filter(([, job]) => typeof job.nextAt === 'number' && job.nextAt <= Date.now())
+      .sort(([, a], [, b]) => a.nextAt - b.nextAt).slice(0, 25);
+    for (const [jobId] of due) await quietly(() => processSlackJob(jobId));
+  };
+  await sweep(); await sweep();
+  assert.equal(fbDocs()[id].status, 'linked');
+});
+
+test('the most-demanded open item is offered even when one status holds more than 50 items', async () => {
+  const items = {};
+  for (let i = 0; i < 60; i++) items[`low-${i}`] = item({ demand: { total: 1, members: 0, lastAt: null } });
+  items['popular'] = item({ demand: { total: 99, members: 0, lastAt: null } });
+  setup({ items });
+  await submit();
+  const prompt = generate.mock.calls[0].arguments[0];
+  assert.ok(prompt.includes('"id":"popular"'), 'the popular item is in the offered list');
+  assert.equal((prompt.match(/"id":"/g) || []).length, 50);
 });
 
 test('account deletion helper removes the account\'s suggestions, digests and supporter markers, and keeps other people\'s', async () => {

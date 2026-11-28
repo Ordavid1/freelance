@@ -112,7 +112,9 @@ export function parseTriage(value: unknown, offered: ReadonlySet<string>, origin
 
 async function openItems(): Promise<OpenItem[]> {
   const db = firestore();
-  const snapshots = await Promise.all(OPEN_BACKLOG_STATUSES.map((status) => db.collection('productBacklog').where('status', '==', status).limit(FEEDBACK_MAX_OFFERED_ITEMS).get()));
+  // Every open item is read before the demand sort, so a popular item is never cut off by a per-status limit. The plan
+  // expects far fewer than 500 open items; above that the matching approach itself is to be revisited (plan 6.1).
+  const snapshots = await Promise.all(OPEN_BACKLOG_STATUSES.map((status) => db.collection('productBacklog').where('status', '==', status).get()));
   const docs = snapshots.flatMap((snapshot) => snapshot.docs);
   docs.sort((a, b) => (b.get('demand.total') || 0) - (a.get('demand.total') || 0));
   return docs.slice(0, FEEDBACK_MAX_OFFERED_ITEMS).map((doc) => ({

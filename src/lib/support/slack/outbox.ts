@@ -46,6 +46,9 @@ export function kickSlackJobs(jobIds: string[]) {
   }
 }
 
+/** How long a Slack job waits before it is looked at again while Slack is not configured. */
+const SLACK_OFF_DEFER_MS = 15 * 60_000;
+
 export async function processSlackJob(jobId: string): Promise<JobResult> {
   const config = supportSlackConfig();
   const db = firestore();
@@ -56,8 +59,12 @@ export async function processSlackJob(jobId: string): Promise<JobResult> {
       if (!snapshot.exists) return null;
       const data = snapshot.data()!;
       const now = Date.now();
-      // Only the intake triage works without Slack; every other job waits until Slack is configured.
-      if (!config && data.type !== 'feedbackTriage') return null;
+      // Only the intake triage works without Slack; every other job waits until Slack is configured. A due job that
+      // has to wait is pushed back, so a pile of waiting Slack jobs cannot fill every sweep and starve the triage jobs behind it.
+      if (!config && data.type !== 'feedbackTriage') {
+        if (data.state === 'pending' && data.nextAt <= now) tx.update(ref, { nextAt: now + SLACK_OFF_DEFER_MS });
+        return null;
+      }
       const claimable = (data.state === 'pending' && data.nextAt <= now) || (data.state === 'running' && data.leaseUntil < now);
       if (!claimable) return null;
       const attempts = (data.attempts || 0) + 1;
