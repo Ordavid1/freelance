@@ -21,7 +21,8 @@ function restoreFocus(preferred: HTMLElement | null) {
 }
 
 /** One provider per page keeps a single dialog, however many buttons the layout shows. */
-export function ChangelogProvider({ children }: { children: ReactNode }) {
+/** `unservedLinks`: entry links whose page is not served right now (decided on the server); the panel leaves those out. */
+export function ChangelogProvider({ children, unservedLinks = [] }: { children: ReactNode; unservedLinks?: readonly string[] }) {
   const [open, setOpen] = useState(false);
   const [activated, setActivated] = useState(false);
   // undefined until the effect has read storage, so server and first client render agree (no dot).
@@ -55,7 +56,7 @@ export function ChangelogProvider({ children }: { children: ReactNode }) {
   const unseen = seen !== undefined && hasUnseenEntries(seen);
   return <ChangelogContext.Provider value={{ open, unseen, toggle }}>
     {children}
-    {activated && <ChangelogPanel open={open} onClose={close} />}
+    {activated && <ChangelogPanel open={open} onClose={close} unservedLinks={unservedLinks} />}
   </ChangelogContext.Provider>;
 }
 
