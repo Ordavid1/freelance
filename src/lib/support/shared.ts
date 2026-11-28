@@ -13,5 +13,7 @@ export type SupportSession = {
   configured: boolean;
   contact: { name: string; email: string };
   hasConversation: boolean;
+  /** Whether the feature suggestion form may be offered (runtimeSwitches/feedback). */
+  feedback?: boolean;
   messages: SupportMessage[];
 };

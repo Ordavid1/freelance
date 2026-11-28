@@ -5,10 +5,10 @@ import { firestore } from '@/lib/db/firestore';
 import { digest } from '@/lib/support/service';
 import { AiUnavailable, triageConversation } from '@/lib/support/ai-triage';
 import { SlackApiError, postMessage, updateMessage } from '@/lib/support/slack/client';
-import { customerMessage, draftCard, draftResolvedCard, parentCard, type ConversationCard, type Triage } from '@/lib/support/slack/blocks';
+import { customerMessage, draftCard, feedbackCard, draftResolvedCard, parentCard, type ConversationCard, type Triage } from '@/lib/support/slack/blocks';
 import { supportSlackConfig, type SlackConfig } from '@/lib/support/slack/config';
 
-export type SlackJobType = 'message' | 'draft' | 'card';
+export type SlackJobType = 'message' | 'draft' | 'card' | 'feedback';
 type JobState = 'pending' | 'running' | 'done' | 'failed';
 type JobResult = 'done' | 'retry' | 'skipped' | 'failed';
 
@@ -103,6 +103,7 @@ export async function processDueSlackJobs(limit = 20) {
 async function runJob(config: SlackConfig, jobId: string, job: { type: SlackJobType; conversationId: string; messageId: string }) {
   if (job.type === 'message') return postVisitorMessage(config, job.conversationId, job.messageId);
   if (job.type === 'draft') return postDraft(config, job.conversationId, jobId);
+  if (job.type === 'feedback') return postFeedback(config, job.messageId);
   return refreshCard(config, job.conversationId);
 }
 
@@ -250,4 +251,15 @@ async function refreshCard(config: SlackConfig, conversationId: string) {
   }
   const card = await cardFor(conversationId, data);
   await updateMessage(config.botToken, { channel: data.slack.channel, ts: data.slack.ts, ...parentCard(card) });
+}
+
+/** A suggestion announcement: a plain channel message with no text, email, name or account id (see feedbackCard). */
+async function postFeedback(config: SlackConfig, feedbackId: string) {
+  const snapshot = await firestore().collection('productFeedback').doc(feedbackId).get();
+  if (!snapshot.exists) return;
+  const data = snapshot.data()!;
+  await postMessage(config.botToken, {
+    channel: config.channelId,
+    ...feedbackCard({ id: feedbackId, kind: String(data.kind || 'feature'), author: data.author?.uid ? 'account' : 'guest', language: data.language === 'en' ? 'en' : 'he', length: typeof data.text === 'string' ? data.text.length : 0 }),
+  });
 }

@@ -146,6 +146,8 @@ export const operations = {
 
   'support.read': { auth: { kind: 'optionalUser' }, account: 'any', errors: SUPPORT },
   'support.message': { auth: { kind: 'optionalUser' }, account: 'any', limit: 'support.message', anonymousLimit: 'support.message', humanCheck: 'support_message', errors: SUPPORT },
+  // Feature suggestions (docs/feedback-intake.md). Guests may suggest, with tighter per-address limits; suspended and restricted accounts may not.
+  'feedback.submit': { auth: { kind: 'optionalUser' }, account: 'active', limit: 'feedback.submit', anonymousLimit: 'feedback.submit', humanCheck: 'feedback_submit', errors: SUPPORT },
   'support.webhook': { auth: { kind: 'public', reason: 'Resend inbound-email webhook: authorised by the Svix signature over the raw body, verified in the handler.' } },
   'support.slack.events': { auth: { kind: 'public', reason: 'Slack Events API webhook: authorised by the Slack request signature over the raw body, verified in the handler.' } },
   'support.slack.interactions': { auth: { kind: 'public', reason: 'Slack interactivity webhook: authorised by the Slack request signature over the raw body, verified in the handler.' } },

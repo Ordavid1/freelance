@@ -1,6 +1,7 @@
 import { cookies } from 'next/headers';
 import { supportConfig } from '@/lib/support/config';
 import { SupportError, supportFailure, supportJson } from '@/lib/support/http';
+import { featureEnabled } from '@/lib/security/runtime-switch';
 import { route } from '@/lib/security/policy';
 import { SUPPORT_COOKIE, newSupportToken, validSupportToken, readSupportConversation, sendSupportMessage, visitorMessage } from '@/lib/support/service';
 
@@ -19,7 +20,7 @@ export const GET = route('support.read', {}, async ({ user: viewer }) => {
         rotate = true;
       }
     }
-    const response = supportJson({ configured: Boolean(config), contact: conversation?.contact || { name: viewer?.name || '', email: viewer?.email || '' }, hasConversation: Boolean(conversation), messages: conversation?.messages || [] });
+    const response = supportJson({ configured: Boolean(config), contact: conversation?.contact || { name: viewer?.name || '', email: viewer?.email || '' }, hasConversation: Boolean(conversation), feedback: await featureEnabled('feedback'), messages: conversation?.messages || [] });
     if (rotate) response.cookies.set(SUPPORT_COOKIE, newSupportToken(), { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/api/support', maxAge: 30 * 24 * 60 * 60 });
     return response;
   } catch (error) { return supportFailure(error); }
