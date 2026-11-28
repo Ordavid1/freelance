@@ -8,12 +8,16 @@
 
 export type BudgetAlert = { budgetName: string; threshold: number | null };
 
-export const DEFAULT_AI_CUTOFF = 1.0;
+export const DEFAULT_BUDGET_CUTOFF = 1.0;
 
-/** The threshold fraction at or above which generative AI is switched off (env BUDGET_AI_CUTOFF, default 1.0). */
-export function aiCutoff(): number {
+/**
+ * The threshold fraction at or above which the budget guard switches off every feature it stops (env
+ * BUDGET_AI_CUTOFF, default 1.0). The variable name predates the MCP server and is kept because
+ * infra/terraform/budget-guard.tf refers to it.
+ */
+export function budgetCutoff(): number {
   const configured = Number(process.env.BUDGET_AI_CUTOFF);
-  return process.env.BUDGET_AI_CUTOFF && Number.isFinite(configured) && configured > 0 ? configured : DEFAULT_AI_CUTOFF;
+  return process.env.BUDGET_AI_CUTOFF && Number.isFinite(configured) && configured > 0 ? configured : DEFAULT_BUDGET_CUTOFF;
 }
 
 export function parseBudgetAlert(envelope: Record<string, unknown>): { ok: true; alert: BudgetAlert } | { ok: false } {
@@ -30,7 +34,7 @@ export function parseBudgetAlert(envelope: Record<string, unknown>): { ok: true;
   } catch { return { ok: false }; }
 }
 
-/** Whether this notification means the budget is spent as far as the AI cut-off is concerned. */
-export function exceedsAiCutoff(alert: BudgetAlert): boolean {
-  return alert.threshold !== null && alert.threshold >= aiCutoff();
+/** Whether this notification means the budget is spent as far as the cut-off is concerned: the features the budget stops should be switched off. */
+export function exceedsBudgetCutoff(alert: BudgetAlert): boolean {
+  return alert.threshold !== null && alert.threshold >= budgetCutoff();
 }

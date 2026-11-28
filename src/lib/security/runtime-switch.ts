@@ -4,13 +4,25 @@ import { firestore } from '@/lib/db/firestore';
 
 // Runtime kill switches. A feature is enabled only when BOTH the deployment variable and the Firestore
 // document `runtimeSwitches/<feature>` allow it, so it can be stopped without a deploy: by hand in the
-// console, or automatically by the budget guard (POST /api/maintenance/budget).
+// console, or automatically by the budget guard (POST /api/maintenance/budget), which stops every feature
+// listed in BUDGET_STOPPED_FEATURES below.
 //
 // 'feedback' is the exception: it has no environment variable and is on only while `runtimeSwitches/feedback` has `enabled: true`.
 //
 // Re-enabling is deliberately manual (docs/security-operations.md): nothing in the app turns a switch back on.
 
 export type RuntimeFeature = 'ai' | 'mcp' | 'feedback';
+
+// Whether the budget guard switches the feature off when spend crosses the cut-off. Exhaustive on purpose: a new
+// feature is a compile error here until someone decides whether the budget stops it.
+const STOPPED_BY_BUDGET: Record<RuntimeFeature, boolean> = {
+  ai: true, // every model call costs money
+  mcp: true, // a public endpoint whose traffic other people decide
+  feedback: false, // its AI triage already stops with 'ai' (featureEnabled('ai') in src/lib/feedback/triage.ts) and the intake itself costs nothing
+};
+
+/** The features the budget guard switches off, in the order it does so. Derived from STOPPED_BY_BUDGET. */
+export const BUDGET_STOPPED_FEATURES: readonly RuntimeFeature[] = (Object.keys(STOPPED_BY_BUDGET) as RuntimeFeature[]).filter(feature => STOPPED_BY_BUDGET[feature]);
 
 const COLLECTION = 'runtimeSwitches';
 const CACHE_MS = 30_000;
