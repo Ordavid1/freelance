@@ -273,6 +273,37 @@ resource "google_firestore_field" "revoked_session_expiry" {
   ttl_config {}
   index_config {}
 }
+# Feature suggestion intake (docs/feedback-intake.md): backlog ordering query, and TTL for the raw suggestion text and its duplicate digests.
+resource "google_firestore_index" "product_backlog_status_effort" {
+  project     = var.project_id
+  database    = google_firestore_database.default.name
+  collection  = "productBacklog"
+  query_scope = "COLLECTION"
+  fields {
+    field_path = "status"
+    order      = "ASCENDING"
+  }
+  fields {
+    field_path = "effort.size"
+    order      = "ASCENDING"
+  }
+}
+resource "google_firestore_field" "product_feedback_expiry" {
+  project    = var.project_id
+  database   = google_firestore_database.default.name
+  collection = "productFeedback"
+  field      = "expiresAt"
+  ttl_config {}
+  index_config {}
+}
+resource "google_firestore_field" "product_feedback_digest_expiry" {
+  project    = var.project_id
+  database   = google_firestore_database.default.name
+  collection = "productFeedbackDigests"
+  field      = "expiresAt"
+  ttl_config {}
+  index_config {}
+}
 resource "google_identity_platform_config" "default" {
   project = var.project_id
   sign_in {

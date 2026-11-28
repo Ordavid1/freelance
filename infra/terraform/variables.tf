@@ -200,3 +200,8 @@ variable "budget_currency" {
   default     = "USD"
   description = "Currency of the billing account, which the budget amount must use."
 }
+variable "product_backlog_index_id" {
+  type        = string
+  default     = null
+  description = "Id of the productBacklog (status, effort.size) composite index when it was created with gcloud first (last path segment of `gcloud firestore indexes composite list`). Set it for the first plan so the index is adopted instead of recreated; leave null when Terraform creates it."
+}
