@@ -290,10 +290,10 @@
 }
 .workspace-legal-links a { text-decoration: underline; text-underline-offset: 3px; }
 .workspace-feed-footer { display: none; }
-/* "מה חדש" lives beside the legal links in the side panel. Where that footer is hidden (phones and short desktop windows), this row keeps it reachable. */
+/* "מה חדש" and the MCP link live beside the legal links in the side panel. Where that footer is hidden (phones and short desktop windows), this row keeps both reachable. */
 .workspace-changelog-row { display: none; margin-top: 18px; font-size: 13px; }
-@media (max-width: 760px) { .workspace-changelog-row { display: block; } }
-@media (min-width: 761px) and (max-height: 760px) { .workspace-changelog-row { display: block; } }
+@media (max-width: 760px) { .workspace-changelog-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; } }
+@media (min-width: 761px) and (max-height: 760px) { .workspace-changelog-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; } }
 @media (min-width: 761px) {
   html:has(.studio), body:has(.studio) { height: 100%; overflow: hidden; }
   body:has(.studio) > .site-footer { display: none; }

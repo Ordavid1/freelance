@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { loadModule, projectRoot } from './helpers/load-ts.mjs';
 import { loadPolicy } from './helpers/policy.mjs';
 import { switchStub } from './helpers/runtime-switch.mjs';
-import { ORIGIN, baseEnv, jsonLd, load, ofType, plain, render, text, uiStubs } from './helpers/seo-pages-harness.mjs';
+import { ORIGIN, baseEnv, createElement, jsonLd, load, ofType, plain, render, text, uiStubs } from './helpers/seo-pages-harness.mjs';
 
 // The /ai page, its place in every list, and the MCP endpoint's standing as an API. Everything here follows the 'mcp' runtime switch.
 const PATH = '/ai';
@@ -165,6 +165,62 @@ test('footer: the link to /ai appears only while mcp is served; footerGroups() w
   assert.equal(offHtml.includes(`href="${PATH}"`), false);
   assert.ok(onHtml.includes(`href="${PATH}"`));
   assert.equal(onHtml.replace(/<li><a href="\/ai">[^<]*<\/a><\/li>/, ''), offHtml, 'the link is the only difference');
+});
+
+// ---- the workspace link ----
+test('pageServed: a page without a required feature is always served; otherwise it follows its switch; an unregistered path rejects', async () => {
+  const served = (path, on) => loadModule('src/lib/seo/served.ts', { env, stubs: switchStub(on) }).pageServed(path);
+  assert.equal(registry.requirePage('/').requiresFeature, undefined);
+  assert.equal(await served('/', []), true);
+  assert.equal(await served(PATH, []), false);
+  assert.equal(await served(PATH, ['ai']), false, 'another feature does not serve it');
+  assert.equal(await served(PATH, ['mcp']), true);
+  await assert.rejects(served('/no-such-page', ['mcp']), /No SEO page is registered/);
+});
+
+test('workspace pages: mcpEntry follows whether the /ai page is served', async () => {
+  const pages = [
+    ['src/app/projects/new/page.tsx', {}],
+    ['src/app/profile/import/page.tsx', {}],
+    ['src/app/page.tsx', { '@/lib/seo/projects': { discoveryProjects: async () => [] }, '@/lib/db/projects': { listFeedProjects: async () => [] }, '@/components/site-footer': { SiteFooter: () => null }, '@/components/discovery/public-content': { CollectionData: () => null, DiscoveryLinks: () => null, ProjectLinks: () => null, Questions: () => null } }],
+  ];
+  for (const [file, extra] of pages) {
+    const seen = [];
+    for (const on of [['mcp'], []]) {
+      const element = await load(file, { env, stubs: { ...switchStub(on), ...extra, '@/components/workspace-home': { __esModule: true, default: () => null }, '@/lib/db/headhunters': { headhunterEntryEnabled: async () => false } } }).default({});
+      seen.push(element.props.mcpEntry);
+    }
+    assert.deepEqual(seen, [true, false], file);
+  }
+});
+
+test('McpEntryLink: points at the registered /ai page and its accessible name starts with the visible label', () => {
+  const { McpEntryLink, MCP_ENTRY_PATH } = load('src/components/mcp-entry-link.tsx', { env, stubs: { './mcp-entry-link.module.css': { link: 'link', pill: 'pill' } } });
+  assert.equal(MCP_ENTRY_PATH, entry.path);
+  const html = render(createElement(McpEntryLink));
+  assert.match(html, new RegExp(`^<a [^>]*href="${PATH}"`));
+  assert.match(html, />MCP<\/a>$/);
+  const label = html.match(/aria-label="([^"]*)"/)[1];
+  assert.ok(label.startsWith('MCP'), label);
+});
+
+test('McpEntryLink CSS: the resting rule has two or more classes and no underline, so .workspace-legal-links a cannot win', () => {
+  const css = readFileSync(`${projectRoot}/src/components/mcp-entry-link.module.css`, 'utf8');
+  const rules = [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((match) => ({ selector: match[1].trim(), body: match[2] }));
+  const resting = rules.find((rule) => /(?:^|;)\s*color\s*:\s*#151719/.test(rule.body) && /border\s*:\s*1px solid #151719/.test(rule.body));
+  assert.ok(resting, 'the resting outline rule exists');
+  for (const selector of resting.selector.split(',')) assert.ok((selector.match(/\.[A-Za-z_][\w-]*/g) ?? []).length >= 2, `"${selector.trim()}" would lose to ".workspace-legal-links a"`);
+  assert.match(resting.body, /text-decoration\s*:\s*none/);
+  assert.match(resting.body, /background\s*:\s*transparent/);
+  const responsive = readFileSync(`${projectRoot}/src/app/workspace-responsive.css`, 'utf8');
+  assert.match(responsive, /\.workspace-legal-links a \{ text-decoration: underline;/, 'the global rule this test guards against is still there');
+});
+
+test('WorkspaceHome: the link follows each changelog button, and only when mcpEntry is true', () => {
+  const source = readFileSync(`${projectRoot}/src/components/workspace-home.tsx`, 'utf8');
+  assert.match(source, /mcpEntry = false/, 'off by default');
+  assert.equal(source.match(/<ChangelogButton\/>/g).length, 2);
+  assert.equal(source.match(/<ChangelogButton\/>\{mcpEntry&&<McpEntryLink\/>\}/g).length, 2, 'both places');
 });
 
 // ---- /mcp is an API ----

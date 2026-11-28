@@ -1,0 +1,5 @@
+/* Two classes on purpose: `.workspace-legal-links a` (specificity 0,1,1) underlines every link in the side-panel footer, which a
+   single-class rule (0,1,0) loses to. Same geometry as the filled "מה חדש" pill; the padding is one pixel smaller per side to make room for the border. */
+.link.pill { display: inline-flex; align-items: center; margin: 0; padding: 0 10px 1px; border: 1px solid #151719; border-radius: 999px; background: transparent; color: #151719; font-family: inherit; font-size: inherit; font-weight: 600; line-height: 1.6; text-decoration: none; }
+.link.pill:hover { background: #151719; color: #ceef00; }
+.link.pill:focus-visible { outline: 2px solid #718500; outline-offset: 3px; }

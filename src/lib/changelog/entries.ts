@@ -33,6 +33,14 @@ export const CHANGELOG_KIND_LABELS: Record<ChangelogKind, string> = { new: 'חד
 
 export const CHANGELOG_ENTRIES: readonly ChangelogEntry[] = [
   {
+    id: 'ai-assistants-mcp',
+    date: '2026-11-28',
+    kind: 'new',
+    title: { he: 'חיפוש פרויקטים מתוך עוזר הבינה המלאכותית שלכם' },
+    body: { he: 'עוזר בינה מלאכותית שתומך בחיבור לשרת MCP יכול עכשיו לחפש פרויקטים פתוחים ב־Freelance Place ולקרוא מדריכים ועובדות על השירות. החיבור לקריאה בלבד, בלי הרשמה ובלי מפתח. ההוראות המלאות בעמוד החיבור.' },
+    link: '/ai',
+  },
+  {
     id: 'feature-suggestions',
     date: '2026-11-28',
     kind: 'new',
