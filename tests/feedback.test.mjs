@@ -249,3 +249,11 @@ test('the support read reports whether the form may be offered', async () => {
     assert.equal((await response.json()).feedback, expected);
   }
 });
+
+test('the privacy policy discloses feature suggestions, their 18-month retention and the Slack notice without content', async () => {
+  const { readFileSync } = await import('node:fs');
+  const privacy = readFileSync(new URL('../src/app/privacy/page.tsx', import.meta.url), 'utf8');
+  assert.equal(privacy.split('<strong>הצעות לשיפור האתר.</strong>').length - 1, 1);
+  assert.ok(privacy.includes('עד 18 חודשים'));
+  assert.ok(privacy.includes('בלי תוכן ההצעה ובלי פרטים מזהים, נשלחת לצוות דרך Slack'));
+});
