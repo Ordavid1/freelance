@@ -15,6 +15,7 @@
     "test:proposals": "node --test tests/proposals.test.mjs",
     "test:seed": "node --experimental-transform-types --test tests/seed-projects.test.mjs",
     "test:home": "node --test tests/home-render.test.mjs",
+    "test:changelog": "node --experimental-transform-types --experimental-test-module-mocks --test tests/changelog.test.mjs",
     "test:support": "node --experimental-transform-types --experimental-test-module-mocks --test tests/support.test.mjs tests/support-autoreply.test.mjs tests/support-slack-platform.test.mjs tests/support-slack-core.test.mjs tests/support-ai-triage.test.mjs tests/support-slack-routes.test.mjs",
     "headhunters:review": "node --experimental-transform-types scripts/headhunters/review.ts",
     "headhunters:reconcile": "node --experimental-transform-types scripts/headhunters/reconcile.ts",
