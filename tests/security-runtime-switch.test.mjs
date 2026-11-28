@@ -111,5 +111,5 @@ test('disableFeature writes the switch and one audit event, takes effect locally
 
 test('nothing in the module can turn a switch back on', () => {
   const mod = setup().mod;
-  assert.deepEqual(Object.keys(mod).sort(), ['disableFeature', 'featureEnabled', 'resetRuntimeSwitchCache']);
+  assert.deepEqual(Object.keys(mod).sort(), ['BUDGET_STOPPED_FEATURES', 'disableFeature', 'featureEnabled', 'resetRuntimeSwitchCache']);
 });
