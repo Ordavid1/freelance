@@ -2,7 +2,7 @@
 
 ## Where entries live
 
-`src/lib/changelog/entries.ts` is the only source. `CHANGELOG_ENTRIES` is ordered newest first. The "מה חדש" button (`src/components/changelog.tsx`) sits beside the privacy and terms links in the workspace side panel, and in a row at the end of the workspace feed on phones and short desktop windows, where that footer is hidden. One `ChangelogProvider` in `src/app/layout.tsx` owns the single dialog; the panel (`changelog-panel.tsx`) loads on first open. Hebrew only for now: the optional `en` fields are data for a later language switch and are not rendered.
+`src/lib/changelog/entries.ts` is the only source. `CHANGELOG_ENTRIES` is ordered newest first. The "מה חדש" button (`src/components/changelog.tsx`) sits beside the privacy and terms links in the workspace side panel, and in a row at the end of the workspace feed on phones and short desktop windows, where that footer is hidden. While `/ai` is served, a link to it (`src/components/mcp-entry-link.tsx`) sits beside the button in both places. One `ChangelogProvider` in `src/app/layout.tsx` owns the single dialog; the panel (`changelog-panel.tsx`) loads on first open. Hebrew only for now: the optional `en` fields are data for a later language switch and are not rendered.
 
 ## Adding an entry
 

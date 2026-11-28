@@ -117,5 +117,5 @@ test('the trigger and panel keep their accessibility contract', () => {
   for (const part of ['<dialog', 'dir="rtl"', 'aria-labelledby="changelog-title"', 'showModal()', 'dateTime={entry.date}', 'dir="auto"', "key === 'Escape'", 'lang="en" dir="ltr"']) assert.ok(panel.includes(part), `panel has ${part}`);
   assert.match(read('../src/components/changelog.module.css'), /prefers-reduced-motion: reduce/);
   const home = read('../src/components/workspace-home.tsx');
-  assert.match(home, /<Link href="\/terms">תנאי שימוש<\/Link><ChangelogButton\/><\/div>/, 'the button sits right after the legal links');
+  assert.match(home, /<Link href="\/terms">תנאי שימוש<\/Link><ChangelogButton\/>(?:\{mcpEntry&&<McpEntryLink\/>\})?<\/div>/, 'the button sits right after the legal links');
 });

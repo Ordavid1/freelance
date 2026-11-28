@@ -230,6 +230,7 @@ test('profile page: passes the entry flag only while the switch is on', async ()
   const load = (config) => loadModule('src/app/profile/import/page.tsx', { env, stubs: {
     '@/components/workspace-home': { __esModule: true, default: (p) => { props.push(p); return null; } },
     '@/lib/db/headhunters': { headhunterEntryEnabled: config },
+    '@/lib/seo/served': { pageServed: async () => false },
   } });
   for (const config of [async () => true, async () => false]) {
     const element = await load(config).default();
