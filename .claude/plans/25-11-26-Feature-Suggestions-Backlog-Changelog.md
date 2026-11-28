@@ -243,7 +243,7 @@ Why the repo and not Firestore: the entry ships in the same PR as the feature, s
 
 | Phase | Scope | Size | Needs from Or |
 | --- | --- | --- | --- |
-| 1. Changelog (built 28-11-26, in review) | Entries file, drawer, button next to PP and ToS, tests, first entries written from the last weeks of shipped work | S | D6, D7 |
+| 1. Changelog (shipped 28-11-26, PR #72) | Entries file, drawer, button next to PP and ToS, tests, first entries written from the last weeks of shipped work | S | D6, D7 |
 | 2. Suggest intake | Chat panel suggestion view, `feedback.submit` operation, `productFeedback`, Slack card to the team, consent line. No AI yet; Claude curates by hand from the stored items | M | D3, D8 (privacy paragraph) |
 | 3. Triage and backlog | Outbox triage with the Vertex model, `productBacklog`, linking and demand counts, backlog artifact, backlog thread and scheduled sync | M to L | D4, D5, D9 |
 | 4. Approve and ship | Decision cards, plan per item, build, PR, clean check, merge, changelog entry in the same PR, notify-me emails | M | Decided |
@@ -279,5 +279,5 @@ Each phase is one PR, deployable on its own, with a kill switch (`FEEDBACK_INTAK
 - [x] Code read: support chat UI and API, Slack console, policy layer, human check, AI entry point and budgets, footer and legal links, brand tokens, Firestore rules.
 - [x] Build pipeline decided (25-11-26): project flow, single approval, autonomous merge when clean. D1 and D2 closed.
 - [ ] Decisions D3 to D9.
-- [x] Phase 1 changelog (28-11-26): `src/lib/changelog/entries.ts` with 6 shipped entries, drawer and "מה חדש" button (chartreuse on ink pill) beside the legal links and in a mobile / short-window row, tests in `tests/changelog.test.mjs`, `docs/changelog.md`. D6 taken as recommended; D7 public `/changelog` page not built.
-- [ ] Phase 2 to 4 (not started; nothing is built until Or approves).
+- [x] Phase 1 changelog (28-11-26): `src/lib/changelog/entries.ts` with 6 shipped entries, drawer and "מה חדש" button (chartreuse on ink pill) beside the legal links and in a mobile / short-window row, tests in `tests/changelog.test.mjs`, `docs/changelog.md`. D6 taken as recommended; D7 public `/changelog` page not built. Merged 28-11-26 (PR #72, 6e87501), deployed and verified live on desktop and mobile (button colours, 6 entries, Escape closes).
+- [ ] Phase 2 to 4. Or approved the plan on 28-11-26 ("Go with the plan"), with the recommended option for each open decision.
