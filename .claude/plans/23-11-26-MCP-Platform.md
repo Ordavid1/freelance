@@ -1,6 +1,6 @@
 # MCP for Freelance Place: research and platform plan
 
-Date: 23-11-26. Status: approved by Or on 28-11-26 ("go with the plan"); Phase 1 built and verified on 28-11-26, off by default, waiting for Or's go-ahead to merge and switch on (section 11). Author thread: "Research marketplace MCPs, design ours".
+Date: 23-11-26. Status: approved by Or on 28-11-26 ("go with the plan"); Phase 1 built and verified on 28-11-26 and merged the same day with the server kept off (Or's choice); switching it on waits for Or (section 11). Author thread: "Research marketplace MCPs, design ours".
 
 Evidence labels: **[V]** verified on a page I read this session, **[S]** secondhand (directory listing or search snippet), **[I]** inference or recommendation.
 
@@ -230,7 +230,9 @@ Still needs Or's explicit go-ahead: setting `MCP_ENABLED=true` in the Cloud Run 
   - Beyond the design: a foreign `Origin` header is refused (MCP transport rule); every refusal in front of the endpoint is a JSON-RPC error (403, 400, 413, 429); `get_platform_facts` shares `productFactLines()` with llms.txt; no e-mail address appears in any MCP output (tested); the client's display name was dropped from project results (data minimisation before the Terms and Privacy review).
   - Verified: typecheck clean, 1,124 of 1,124 tests, `npm audit` 0 vulnerabilities, production build; the official MCP SDK client against a local production build reading production data (read only): every tool, resource and prompt answers; switched off, `/mcp` and `/ai` answer 404 and nothing lists them.
   - Observed: production had no open real projects on 28-11-26, so `search_projects` returned an empty list; the catalogue, guides and facts are complete.
-  - Waiting for Or: merge to main; add `MCP_ENABLED` to the Cloud Run environment in `infra/terraform/main.tf` (a deployment file) and apply it. Then run the exit check with real clients. Cloud Armor and min instances stay open until traffic justifies them.
+  - Reviews: all GitHub checks green; Codex review of 860c358 completed with no findings.
+- 28-11-26: Or chose "Merge, keep it off" (decision card). PR #63 merged with `MCP_ENABLED` unset, so production keeps answering 404 on `/mcp` and `/ai`.
+  - Waiting for Or: the go-ahead to switch on. Then set `MCP_ENABLED=true` on the Cloud Run service with gcloud and add the matching `env` block to `infra/terraform/main.tf` (a deployment file) in a PR. Do not run a blanket `terraform apply`: live settings made outside Terraform (billing, reCAPTCHA, Slack) would drift. Then run the exit check with real clients. Cloud Armor and min instances stay open until traffic justifies them.
 
 ## 12. Source list
 - Upwork MCP page: https://www.upwork.com/ai/mcp
