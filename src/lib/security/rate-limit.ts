@@ -32,6 +32,8 @@ export const actionLimits = {
   'profile.update': [{ windowMs: 10 * MINUTE, max: 20 }, { windowMs: DAY, max: 200 }],
   // Signed-in visitors of the support chat (anonymous ones are limited per address below).
   'support.message': [{ windowMs: 10 * MINUTE, max: 10 }, { windowMs: DAY, max: 100 }],
+  // Feature suggestions: a person rarely has more than a few ideas a day.
+  'feedback.submit': [{ windowMs: 10 * MINUTE, max: 3 }, { windowMs: DAY, max: 10 }],
 } as const;
 
 // Anonymous callers have no account, so their budget is per client address (see client-ip.ts: IPv4, or
@@ -39,6 +41,8 @@ export const actionLimits = {
 // generous for humans and still bound a single source.
 export const anonymousLimits = {
   'support.message': [{ windowMs: 10 * MINUTE, max: 10 }, { windowMs: DAY, max: 60 }],
+  // Guests have no account behind them, so they get less than signed-in accounts.
+  'feedback.submit': [{ windowMs: 10 * MINUTE, max: 2 }, { windowMs: DAY, max: 5 }],
   'notifications.unsubscribe': [{ windowMs: 10 * MINUTE, max: 20 }, { windowMs: DAY, max: 100 }],
 } as const;
 

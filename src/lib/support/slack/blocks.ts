@@ -76,6 +76,30 @@ export function parentCard(card: ConversationCard): { text: string; blocks: unkn
   return { text: `${label} ${escapeSlack(card.name)}`, blocks };
 }
 
+export type FeedbackCard = { id: string; kind: string; author: 'account' | 'guest'; language: 'he' | 'en'; length: number };
+
+/**
+ * Announces a feature suggestion to the team. Deliberately carries NO suggestion text, email, name or account id (plan 5.5):
+ * the people who triage read the text in the private `productFeedback` collection, under the short id shown here.
+ */
+export function feedbackCard(card: FeedbackCard): { text: string; blocks: unknown[] } {
+  const short = escapeSlack(card.id.slice(0, 8));
+  const author = card.author === 'account' ? 'signed in' : 'guest';
+  return {
+    text: `💡 New suggestion ${short}`,
+    blocks: [
+      { type: 'header', text: { type: 'plain_text', text: `💡 New suggestion ${card.id.slice(0, 8)}`.slice(0, HEADER_LIMIT), emoji: true } },
+      { type: 'section', fields: [
+        { type: 'mrkdwn', text: `*Kind*\n${escapeSlack(card.kind)}` },
+        { type: 'mrkdwn', text: `*From*\n${author}` },
+        { type: 'mrkdwn', text: `*Language*\n${escapeSlack(card.language)}` },
+        { type: 'mrkdwn', text: `*Length*\n${Math.max(0, Math.round(card.length))} chars` },
+      ] },
+      context(`Read it in Firestore: \`productFeedback/${escapeSlack(card.id)}\` (private; the text is not copied here).`),
+    ],
+  };
+}
+
 export function customerMessage(input: { name: string; text: string; mentionIds: string[]; attachmentCount?: number }): { text: string; blocks: unknown[] } {
   const mentions = input.mentionIds.map((id) => `<@${id}>`).join(' ');
   const lead = `${mentions ? mentions + ' ' : ''}*${escapeSlack(input.name)}* wrote:`;

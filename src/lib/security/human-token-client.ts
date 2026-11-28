@@ -29,7 +29,7 @@ function loadScript(siteKey: string): Promise<void> {
   return loading;
 }
 
-/** Headers to merge into a request for `action` ('support_message' | 'ai_profile' | 'ai_project_brief'). Empty when the check is off or unavailable; the server decides what that means. */
+/** Headers to merge into a request for `action` ('support_message' | 'feedback_submit' | 'ai_profile' | 'ai_project_brief'). Empty when the check is off or unavailable; the server decides what that means. */
 export async function humanCheckHeaders(action: string): Promise<Record<string, string>> {
   const siteKey = humanCheckSiteKey();
   if (!siteKey) return {};

@@ -6,9 +6,11 @@ import { firestore } from '@/lib/db/firestore';
 // document `runtimeSwitches/<feature>` allow it, so it can be stopped without a deploy: by hand in the
 // console, or automatically by the budget guard (POST /api/maintenance/budget).
 //
+// 'feedback' is the exception: it has no environment variable and is on only while `runtimeSwitches/feedback` has `enabled: true`.
+//
 // Re-enabling is deliberately manual (docs/security-operations.md): nothing in the app turns a switch back on.
 
-export type RuntimeFeature = 'ai' | 'mcp';
+export type RuntimeFeature = 'ai' | 'mcp' | 'feedback';
 
 const COLLECTION = 'runtimeSwitches';
 const CACHE_MS = 30_000;
@@ -21,8 +23,14 @@ function envEnabled(feature: RuntimeFeature): boolean {
     case 'ai': return process.env.AI_GENERATION_ENABLED !== 'false';
     // Opt-in, unlike 'ai': a new public surface must not go live just because the code was deployed.
     case 'mcp': return process.env.MCP_ENABLED === 'true';
+    // Opt-in with no variable at all: the Firestore document is the only switch (see OPT_IN_DOCUMENT).
+    case 'feedback': return true;
   }
 }
+
+// Features whose Firestore document must say `enabled: true` for the feature to run. A missing document, a
+// document without the flag and an unreadable document all mean off, so the feature never starts by accident.
+const OPT_IN_DOCUMENT: ReadonlySet<RuntimeFeature> = new Set(['feedback']);
 
 /**
  * Whether the feature may run now: the environment value, then the Firestore switch (cached for 30 s per
@@ -36,13 +44,14 @@ export async function featureEnabled(feature: RuntimeFeature): Promise<boolean> 
   if (cached && cached.until > now) return cached.enabled;
   try {
     const snapshot = await firestore().collection(COLLECTION).doc(feature).get();
-    const enabled = snapshot.get('enabled') !== false;
+    const enabled = OPT_IN_DOCUMENT.has(feature) ? snapshot.get('enabled') === true : snapshot.get('enabled') !== false;
     cache.set(feature, { enabled, until: now + CACHE_MS });
     return enabled;
   } catch {
     console.warn(JSON.stringify({ event: 'runtime_switch_unavailable', severity: 'WARNING', feature }));
-    cache.set(feature, { enabled: true, until: now + ERROR_CACHE_MS });
-    return true;
+    const fallback = !OPT_IN_DOCUMENT.has(feature);
+    cache.set(feature, { enabled: fallback, until: now + ERROR_CACHE_MS });
+    return fallback;
   }
 }
 
