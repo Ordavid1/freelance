@@ -1,5 +1,5 @@
 import { featureEnabled } from '@/lib/security/runtime-switch';
-import { feedbackInput, submitFeedback } from '@/lib/feedback/service';
+import { acceptedFeedbackRetry, feedbackInput, submitFeedback } from '@/lib/feedback/service';
 import { SupportError, supportFailure, supportJson } from '@/lib/support/http';
 import { route } from '@/lib/security/policy';
 
@@ -19,6 +19,8 @@ export const POST = route('feedback.submit', { gate, deferBudgets: true, body: {
     try { body = JSON.parse(new TextDecoder().decode(raw)); }
     catch { throw new SupportError('INVALID', 400, 'הבקשה אינה תקינה.'); }
     const input = feedbackInput(body);
+    // A retry of a suggestion that was already stored is confirmed without spending budget (the response was lost, not the request).
+    if (await acceptedFeedbackRetry(input)) return supportJson({ id: input.id, received: true }, 200);
     // Budgets are spent only for a suggestion that passed validation, so typos and bot probes cannot exhaust a person's allowance.
     const limited = await charge();
     if (limited) return limited;

@@ -100,6 +100,20 @@ test('idempotent retry: the same id and text is stored once, counted once and an
   assert.equal(stored()[body.id].text, body.text);
 });
 
+test('retries of an accepted suggestion keep confirming receipt and never spend the guest allowance', async () => {
+  setup();
+  const body = payload();
+  assert.equal((await post(body)).status, 201);
+  // Budgets are NOT reset between these requests: well past the guest limit, the stored suggestion is still confirmed.
+  for (let i = 0; i < 4; i++) {
+    const again = await post(body, {}, { limited: true });
+    assert.equal(again.status, 200);
+    assert.deepEqual(await again.json(), { id: body.id, received: true });
+  }
+  // The allowance the first request left is still there for a new suggestion.
+  assert.equal((await post(payload({ text: 'הצעה חדשה אחרי ניסיונות חוזרים' }), {}, { limited: true })).status, 201);
+});
+
 test('duplicate text from the same author is rejected, whatever the spacing or case; another author may send it', async () => {
   setup();
   const first = payload({ text: 'Please add dark mode to the workspace' });

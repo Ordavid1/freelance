@@ -51,6 +51,15 @@ export function feedbackInput(body: unknown): FeedbackInput {
 }
 
 /**
+ * True when this exact suggestion (same id and text) is already stored: a client retry after a lost response.
+ * The route answers it before charging, so confirming receipt never spends the person's allowance. Still behind the human check.
+ */
+export async function acceptedFeedbackRetry(input: FeedbackInput): Promise<boolean> {
+  const existing = await firestore().collection('productFeedback').doc(input.id).get();
+  return existing.exists && existing.get('textDigest') === feedbackTextDigest(input.text);
+}
+
+/**
  * Stores one suggestion and, in the same transaction, the Slack job that announces it. An identical retry
  * (same id and text) returns the stored result without a second row, budget unit or Slack card.
  * `authorKey` identifies the author for duplicate detection only (the account id, or the caller's address); it is never stored.

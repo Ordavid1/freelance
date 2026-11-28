@@ -129,14 +129,16 @@ export default function SupportChatPanel({ open, onClose, onUnread, contactEmail
   useEffect(() => {
     const replies = messages.filter((message) => message.sender === 'support');
     const newReplies = replies.filter((message) => message.createdAt > lastSeen.current);
-    if (open && !document.hidden && nearBottom.current) {
+    // Replies that arrive while the suggestion form covers the thread stay unread until the visitor is back in the conversation.
+    const threadVisible = open && (view === 'chat' || !feedbackOn);
+    if (threadVisible && !document.hidden && nearBottom.current) {
       if (newReplies.length) setAnnouncement('התקבלה תשובה חדשה מהצוות.');
       lastSeen.current = Math.max(lastSeen.current, ...replies.map((reply) => reply.createdAt));
       remember(SEEN_KEY, String(lastSeen.current));
       onUnread(0);
     } else onUnread(newReplies.length);
-    if (open && nearBottom.current) thread.current?.scrollTo({ top: thread.current.scrollHeight, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
-  }, [messages, open, onUnread]);
+    if (threadVisible && nearBottom.current) thread.current?.scrollTo({ top: thread.current.scrollHeight, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+  }, [messages, open, view, feedbackOn, onUnread]);
 
   async function send(input: SendInput) {
     if (sendingRef.current) return;
