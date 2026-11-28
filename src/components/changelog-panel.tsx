@@ -5,9 +5,9 @@ import Link from 'next/link';
 import { CHANGELOG_ENTRIES, CHANGELOG_KIND_LABELS, formatEntryDate, groupEntriesByMonth } from '@/lib/changelog/entries';
 import styles from './changelog.module.css';
 
-type Props = { open: boolean; onClose: (restoreFocus?: boolean) => void };
+type Props = { open: boolean; onClose: (restoreFocus?: boolean) => void; unservedLinks?: readonly string[] };
 
-export default function ChangelogPanel({ open, onClose }: Props) {
+export default function ChangelogPanel({ open, onClose, unservedLinks = [] }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const months = useMemo(() => groupEntriesByMonth(CHANGELOG_ENTRIES), []);
 
@@ -71,7 +71,7 @@ export default function ChangelogPanel({ open, onClose }: Props) {
                   </div>
                   <h4 dir="auto">{entry.title.he}</h4>
                   <p dir="auto">{entry.body.he}</p>
-                  {entry.link && <Link className={styles.more} href={entry.link} onClick={() => onClose(false)}>לצפייה</Link>}
+                  {entry.link && !unservedLinks.includes(entry.link) && <Link className={styles.more} href={entry.link} onClick={() => onClose(false)}>לצפייה</Link>}
                 </li>
               ))}
             </ol>

@@ -178,6 +178,26 @@ test('pageServed: a page without a required feature is always served; otherwise 
   await assert.rejects(served('/no-such-page', ['mcp']), /No SEO page is registered/);
 });
 
+test('linkServed: follows the page registry, ignores query and hash, and serves paths the registry does not know', async () => {
+  const served = (href, on) => loadModule('src/lib/seo/served.ts', { env, stubs: switchStub(on) }).linkServed(href);
+  assert.equal(await served(PATH, []), false);
+  assert.equal(await served(PATH, ['mcp']), true);
+  assert.equal(await served(PATH, ['ai']), false, 'another feature does not serve it');
+  assert.equal(await served(`${PATH}?x=1#y`, []), false, 'query and hash are not part of the page');
+  assert.equal(await served(`${PATH}?x=1#y`, ['mcp']), true);
+  assert.equal(registry.pageByPath('/projects/new'), undefined);
+  assert.equal(await served('/projects/new', []), true, 'an unregistered path is never gated');
+  assert.equal(await served('/profile/import?x=1#a', []), true);
+  assert.equal(await served('/', []), true);
+});
+
+test('unservedChangelogLinks: lists the changelog links whose page is not served', async () => {
+  const unserved = async (on) => plain(await loadModule('src/lib/changelog/served.ts', { env, stubs: switchStub(on) }).unservedChangelogLinks());
+  assert.deepEqual(await unserved([]), [PATH]);
+  assert.deepEqual(await unserved(['ai']), [PATH]);
+  assert.deepEqual(await unserved(['mcp']), []);
+});
+
 test('workspace pages: mcpEntry follows whether the /ai page is served', async () => {
   const pages = [
     ['src/app/projects/new/page.tsx', {}],

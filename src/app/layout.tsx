@@ -12,6 +12,7 @@ import './site-footer.css';
 import { SiteFooter } from '@/components/site-footer';
 import { SupportChatProvider } from '@/components/support-chat';
 import { ChangelogProvider } from '@/components/changelog';
+import { unservedChangelogLinks } from '@/lib/changelog/served';
 import { supportContactEmail } from '@/lib/support/config';
 import Script from 'next/script';
 import { headers } from 'next/headers';
@@ -36,6 +37,7 @@ export const metadata: Metadata = {
   referrer: 'strict-origin-when-cross-origin',
 };
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  const nonce = (await headers()).get('x-nonce') || undefined;
-  return <html lang="he" dir="rtl" className={`${heebo.variable} ${space.variable}`}><body>{humanCheckSiteKey() ? <meta name="human-check-site-key" content={humanCheckSiteKey()} /> : null}<Analytics /><ExtensionAnnouncement /><Script nonce={nonce} id="google-tag-init" strategy="afterInteractive">{`window.dataLayer = window.dataLayer || []; function gtag(){window.dataLayer.push(arguments);} gtag('js', new Date()); gtag('config', 'G-CM5KEE7G13', {send_page_view: false});`}</Script><Script nonce={nonce} src="https://www.googletagmanager.com/gtag/js?id=G-CM5KEE7G13" strategy="afterInteractive" /><StructuredData data={siteGraph()} /><SupportChatProvider contactEmail={supportContactEmail()}><ChangelogProvider>{children}<SiteFooter /></ChangelogProvider></SupportChatProvider></body></html>;
+  const [requestHeaders, unservedLinks] = await Promise.all([headers(), unservedChangelogLinks()]);
+  const nonce = requestHeaders.get('x-nonce') || undefined;
+  return <html lang="he" dir="rtl" className={`${heebo.variable} ${space.variable}`}><body>{humanCheckSiteKey() ? <meta name="human-check-site-key" content={humanCheckSiteKey()} /> : null}<Analytics /><ExtensionAnnouncement /><Script nonce={nonce} id="google-tag-init" strategy="afterInteractive">{`window.dataLayer = window.dataLayer || []; function gtag(){window.dataLayer.push(arguments);} gtag('js', new Date()); gtag('config', 'G-CM5KEE7G13', {send_page_view: false});`}</Script><Script nonce={nonce} src="https://www.googletagmanager.com/gtag/js?id=G-CM5KEE7G13" strategy="afterInteractive" /><StructuredData data={siteGraph()} /><SupportChatProvider contactEmail={supportContactEmail()}><ChangelogProvider unservedLinks={unservedLinks}>{children}<SiteFooter /></ChangelogProvider></SupportChatProvider></body></html>;
 }

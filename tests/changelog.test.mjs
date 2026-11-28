@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { loadModule } from './helpers/load-ts.mjs';
+import { createElement, render, uiStubs } from './helpers/seo-pages-harness.mjs';
 
 const changelog = loadModule('src/lib/changelog/entries.ts');
 const { CHANGELOG_ENTRIES: entries, CHANGELOG_KINDS, CHANGELOG_KIND_LABELS, CHANGELOG_TITLE_MAX, CHANGELOG_BODY_MAX } = changelog;
@@ -118,4 +119,28 @@ test('the trigger and panel keep their accessibility contract', () => {
   assert.match(read('../src/components/changelog.module.css'), /prefers-reduced-motion: reduce/);
   const home = read('../src/components/workspace-home.tsx');
   assert.match(home, /<Link href="\/terms">תנאי שימוש<\/Link><ChangelogButton\/>(?:\{mcpEntry&&<McpEntryLink\/>\})?<\/div>/, 'the button sits right after the legal links');
+});
+
+test('the panel hides the link of an entry whose page is not served, but keeps the entry', () => {
+  const { default: ChangelogPanel } = loadModule('src/components/changelog-panel.tsx', { stubs: { ...uiStubs, './changelog.module.css': {} } });
+  const linked = entries.find((entry) => entry.link);
+  assert.ok(linked, 'an entry has a link');
+  const html = (unservedLinks) => render(createElement(ChangelogPanel, { open: true, onClose: () => {}, unservedLinks }));
+  const links = (markup) => markup.match(/<a [^>]*>לצפייה<\/a>/g) ?? [];
+  const sharing = entries.filter((entry) => entry.link === linked.link).length;
+  const all = links(html(undefined)).length;
+  assert.equal(all, entries.filter((entry) => entry.link).length, 'every link renders by default');
+  assert.ok(html([]).includes(`href="${linked.link}"`));
+  const hidden = html([linked.link]);
+  assert.equal(links(hidden).length, all - sharing, 'only the links to unserved pages are gone');
+  assert.ok(!hidden.includes(`href="${linked.link}"`));
+  assert.ok(hidden.includes(linked.title.he), 'the entry itself stays');
+  assert.ok(hidden.includes(`id="changelog-${linked.id}"`));
+});
+
+test('the provider passes unservedLinks to the panel and the layout computes them on the server', () => {
+  assert.match(read('../src/components/changelog.tsx'), /<ChangelogPanel open=\{open\} onClose=\{close\} unservedLinks=\{unservedLinks\} \/>/);
+  const layout = read('../src/app/layout.tsx');
+  assert.match(layout, /unservedChangelogLinks\(\)/);
+  assert.match(layout, /<ChangelogProvider unservedLinks=\{unservedLinks\}>/);
 });
