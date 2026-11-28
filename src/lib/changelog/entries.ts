@@ -33,6 +33,13 @@ export const CHANGELOG_KIND_LABELS: Record<ChangelogKind, string> = { new: 'חד
 
 export const CHANGELOG_ENTRIES: readonly ChangelogEntry[] = [
   {
+    id: 'feature-suggestions',
+    date: '2026-11-28',
+    kind: 'new',
+    title: { he: 'הצעת פיצ׳ר מתוך צ׳אט התמיכה' },
+    body: { he: 'יש לכם רעיון לשיפור האתר? בצ׳אט התמיכה יש עכשיו כפתור "הצעת פיצ׳ר". כל הצעה נקראת, והצעות דומות מקבלות עדיפות לפי כמה אנשים ביקשו אותן. אפשר לבקש עדכון במייל כשההצעה עולה לאוויר.' },
+  },
+  {
     id: 'employee-jobs',
     date: '2026-11-25',
     kind: 'new',
