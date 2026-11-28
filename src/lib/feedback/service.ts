@@ -6,6 +6,7 @@ import { validEmail } from '@/lib/support/config';
 import { SupportError } from '@/lib/support/http';
 import { enqueueSlackJobs, kickSlackJobs } from '@/lib/support/slack/outbox';
 import { supportSlackConfig } from '@/lib/support/slack/config';
+import { supporterKey } from '@/lib/feedback/triage';
 import { FEEDBACK_CONSENT_VERSION, FEEDBACK_MAX_TEXT, FEEDBACK_MIN_TEXT, FEEDBACK_RETENTION_MONTHS } from '@/lib/feedback/shared';
 
 type Viewer = { uid: string } | null;
@@ -68,6 +69,8 @@ export async function submitFeedback(viewer: Viewer, authorKey: string, input: F
   const db = firestore();
   const ref = db.collection('productFeedback').doc(input.id);
   const textDigest = feedbackTextDigest(input.text);
+  // Pseudonymous author id for the demand count (one per author per backlog item). The address itself is never stored.
+  const authorHash = sha(viewer ? `uid:${viewer.uid}` : `guest:${authorKey}`);
   const digestRef = db.collection('productFeedbackDigests').doc(sha(`${viewer ? `uid:${viewer.uid}` : `guest:${authorKey}`}\n${textDigest}`));
   const budgetRef = db.collection('productFeedbackLimits').doc(SITE_BUDGET_DOCUMENT);
   const slack = supportSlackConfig();
@@ -84,7 +87,7 @@ export async function submitFeedback(viewer: Viewer, authorKey: string, input: F
     if (used >= FEEDBACK_SITE_HOURLY_LIMIT) throw new SupportError('RATE_LIMIT', 429, 'התקבלו הרבה הצעות בשעה האחרונה. נסו שוב מאוחר יותר.');
     const expiresAt = retentionDeadline(now);
     tx.create(ref, {
-      kind: 'feature', text: input.text, textDigest, page: input.page, language: feedbackLanguage(input.text),
+      authorHash, kind: 'feature', text: input.text, textDigest, page: input.page, language: feedbackLanguage(input.text),
       author: { uid: viewer?.uid ?? null, kind: viewer ? 'account' : 'guest' },
       ...(input.notify ? { notify: { optedIn: true, email: input.email } } : {}),
       consent: { version: FEEDBACK_CONSENT_VERSION, at: Timestamp.fromMillis(now) },
@@ -92,8 +95,33 @@ export async function submitFeedback(viewer: Viewer, authorKey: string, input: F
     });
     tx.create(digestRef, { feedbackId: input.id, createdAt: Timestamp.fromMillis(now), expiresAt });
     tx.set(budgetRef, { window, count: used + 1 });
-    return { id: input.id, jobIds: slack ? enqueueSlackJobs(tx, 'feedback', input.id, ['feedback']) : [], retried: false };
+    // The triage job is queued with the suggestion in this transaction; it runs with or without Slack.
+    return { id: input.id, jobIds: enqueueSlackJobs(tx, 'feedback', input.id, slack ? ['feedback', 'feedbackTriage'] : ['feedbackTriage']), retried: false };
   });
   kickSlackJobs(result.jobIds);
   return { id: result.id, retried: result.retried };
+}
+
+/**
+ * Erases everything the intake holds for an account: its suggestions (text, notify email, author id), their duplicate-detection
+ * digests and the per-item supporter markers. Aggregate demand counters on backlog items stay (they carry no identity).
+ * Call it from the account deletion path and from data-erasure requests (plan 5.5); the site has no such path yet.
+ */
+export async function eraseAccountFeedback(uid: string): Promise<{ suggestions: number }> {
+  const db = firestore();
+  let suggestions = 0;
+  for (;;) {
+    const batch = await db.collection('productFeedback').where('author.uid', '==', uid).limit(100).get();
+    if (batch.empty) return { suggestions };
+    for (const doc of batch.docs) {
+      const data = doc.data();
+      const digests = await db.collection('productFeedbackDigests').where('feedbackId', '==', doc.id).get();
+      await Promise.all(digests.docs.map((digest) => digest.ref.delete()));
+      if (typeof data.backlogItemId === 'string' && typeof data.authorHash === 'string') {
+        await db.collection('productBacklogSupporters').doc(supporterKey(data.backlogItemId, data.authorHash)).delete();
+      }
+      await doc.ref.delete();
+      suggestions++;
+    }
+  }
 }

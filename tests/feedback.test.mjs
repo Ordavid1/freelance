@@ -92,7 +92,7 @@ test('idempotent retry: the same id and text is stored once, counted once and an
   assert.deepEqual(await again.json(), { id: body.id, received: true });
   assert.equal(Object.keys(stored()).length, 1);
   assert.equal(db.docs('productFeedbackLimits')['site-hour'].count, 1);
-  assert.equal(Object.keys(db.docs('supportSlackOutbox')).length, 1);
+  assert.equal(Object.keys(db.docs('supportSlackOutbox')).length, 2, 'one Slack card job and one triage job');
   // The same id with another text is a conflict, never an overwrite.
   const changed = await post({ ...body, text: 'טקסט אחר לגמרי שנשלח באותו מזהה' });
   assert.equal(changed.status, 409);
@@ -195,9 +195,8 @@ test('the Slack card carries no email, name, account id or suggestion text, only
   const secretText = 'הרעיון הסודי שלי: להוסיף כפתור ייצוא ל-PDF, תתקשרו אליי 050-1234567';
   const body = payload({ text: secretText, notify: true, email: 'private.person@example.net' });
   assert.equal((await post(body)).status, 201);
-  const jobs = Object.entries(db.docs('supportSlackOutbox'));
+  const jobs = Object.entries(db.docs('supportSlackOutbox')).filter(([, job]) => job.type === 'feedback');
   assert.equal(jobs.length, 1);
-  assert.equal(jobs[0][1].type, 'feedback');
   const sent = [];
   const fetch = mock.method(globalThis, 'fetch', async (url, options) => { sent.push({ url: String(url), body: String(options.body) }); return Response.json({ ok: true, ts: '1.1' }); });
   try { assert.equal(await processSlackJob(jobs[0][0]), 'done'); } finally { fetch.mock.restore(); }
@@ -217,10 +216,10 @@ test('the card builder is pure and escapes what it prints', () => {
   assert.ok(feedbackCard({ id: '<@U1>aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', kind: '<b>', author: 'account', language: 'he', length: 1 }).blocks.filter((block) => block.type !== 'header').every((block) => !JSON.stringify(block).includes('<@U1>')), 'mrkdwn parts are escaped (the header is plain_text, which Slack never parses)');
 });
 
-test('without Slack configured the suggestion is still stored and no job is queued', async () => {
+test('without Slack configured the suggestion is still stored and only the triage job is queued', async () => {
   setup();
   assert.equal((await post(payload())).status, 201);
-  assert.equal(Object.keys(db.docs('supportSlackOutbox')).length, 0);
+  assert.deepEqual(Object.values(db.docs('supportSlackOutbox')).map((job) => job.type), ['feedbackTriage']);
 });
 
 test('the operation is registered like support.message: optional user, active accounts, both limits, a fail-closed human check', () => {

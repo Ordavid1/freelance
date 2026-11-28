@@ -4,11 +4,12 @@ import { after } from 'next/server';
 import { firestore } from '@/lib/db/firestore';
 import { digest } from '@/lib/support/service';
 import { AiUnavailable, triageConversation } from '@/lib/support/ai-triage';
+import { triageFeedback } from '@/lib/feedback/triage';
 import { SlackApiError, postMessage, updateMessage } from '@/lib/support/slack/client';
 import { customerMessage, draftCard, feedbackCard, draftResolvedCard, parentCard, type ConversationCard, type Triage } from '@/lib/support/slack/blocks';
 import { supportSlackConfig, type SlackConfig } from '@/lib/support/slack/config';
 
-export type SlackJobType = 'message' | 'draft' | 'card' | 'feedback';
+export type SlackJobType = 'message' | 'draft' | 'card' | 'feedback' | 'feedbackTriage';
 type JobState = 'pending' | 'running' | 'done' | 'failed';
 type JobResult = 'done' | 'retry' | 'skipped' | 'failed';
 
@@ -47,7 +48,6 @@ export function kickSlackJobs(jobIds: string[]) {
 
 export async function processSlackJob(jobId: string): Promise<JobResult> {
   const config = supportSlackConfig();
-  if (!config) return 'skipped';
   const db = firestore();
   const ref = db.collection('supportSlackOutbox').doc(jobId);
   try {
@@ -56,6 +56,8 @@ export async function processSlackJob(jobId: string): Promise<JobResult> {
       if (!snapshot.exists) return null;
       const data = snapshot.data()!;
       const now = Date.now();
+      // Only the intake triage works without Slack; every other job waits until Slack is configured.
+      if (!config && data.type !== 'feedbackTriage') return null;
       const claimable = (data.state === 'pending' && data.nextAt <= now) || (data.state === 'running' && data.leaseUntil < now);
       if (!claimable) return null;
       const attempts = (data.attempts || 0) + 1;
@@ -100,7 +102,13 @@ export async function processDueSlackJobs(limit = 20) {
   return counts;
 }
 
-async function runJob(config: SlackConfig, jobId: string, job: { type: SlackJobType; conversationId: string; messageId: string }) {
+async function runJob(config: SlackConfig | null, jobId: string, job: { type: SlackJobType; conversationId: string; messageId: string }) {
+  // Intake triage (Phase 3) talks to the model and Firestore only, so it runs with or without Slack.
+  if (job.type === 'feedbackTriage') {
+    await triageFeedback(job.messageId);
+    return;
+  }
+  if (!config) return;
   if (job.type === 'message') return postVisitorMessage(config, job.conversationId, job.messageId);
   if (job.type === 'draft') return postDraft(config, job.conversationId, jobId);
   if (job.type === 'feedback') return postFeedback(config, job.messageId);

@@ -49,11 +49,12 @@ export const anonymousLimits = {
 const HOUR = 60 * MINUTE;
 // Site-wide ceilings per cost feature, independent of who calls. They bound spend when many accounts or
 // addresses act together. Override with GLOBAL_BUDGET_<FEATURE>_HOURLY / _DAILY (feature in upper snake
-// case: AI_PROFILE, AI_PROJECT_BRIEF, AI_SUPPORT_TRIAGE, IMPORT_XPLACE).
+// case: AI_PROFILE, AI_PROJECT_BRIEF, AI_SUPPORT_TRIAGE, AI_FEEDBACK_TRIAGE, IMPORT_XPLACE).
 export const globalBudgets = {
   'ai.profile': { hourly: 60, daily: 300 },
   'ai.projectBrief': { hourly: 120, daily: 1000 },
   'ai.supportTriage': { hourly: 120, daily: 600 },
+  'ai.feedbackTriage': { hourly: 30, daily: 150 },
   'import.xplace': { hourly: 120, daily: 600 },
 } as const;
 
