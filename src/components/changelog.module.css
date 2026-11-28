@@ -1,0 +1,43 @@
+/* Trigger. Two classes on purpose: studio.css resets every button inside .personal (.personal button, specificity 0,1,1),
+   which a single-class rule (0,1,0) loses to, leaving the pill invisible in the workspace side panel. */
+.trigger.pill { position: relative; display: inline-flex; align-items: center; gap: 6px; margin: 0; padding: 1px 11px 2px; border: 0; border-radius: 999px; background: #151719; color: #ceef00; font-family: inherit; font-size: inherit; font-weight: 600; line-height: 1.6; cursor: pointer; text-decoration: none; }
+.trigger.pill:hover { background: #2a2e32; }
+.trigger.pill:focus-visible { outline: 2px solid #718500; outline-offset: 3px; }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: #ceef00; box-shadow: 0 0 0 2px #151719, 0 0 0 3px #ceef00; margin-inline-start: 2px; }
+
+.panel { --cl-ink: #151719; --cl-muted: #5b6154; --cl-line: #e7eadf; position: fixed; z-index: 62; inset-block: 0; inset-inline-start: 0; inset-inline-end: auto; width: min(420px, calc(100vw - 24px)); max-width: none; height: 100dvh; max-height: none; margin: 0; padding: 0; border: 0; border-inline-end: 1px solid #e0e3d9; color: var(--cl-ink); background: #fbfcf8; box-shadow: 0 0 60px #15171929; overflow: hidden; font-family: var(--font-hebrew); font-size: 14px; text-align: start; }
+.panel:not([open]) { display: none; }
+.panel[open] { display: block; animation: drawer-in .24s cubic-bezier(.2,.7,.3,1) both; }
+.panel::backdrop { background: #15171966; backdrop-filter: blur(3px); }
+.panel :focus-visible { outline: 2px solid #718500; outline-offset: 3px; }
+.panelInner { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.header { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 20px; background: #fff; border-bottom: 1px solid var(--cl-line); }
+.header h2 { margin: 0; font-size: 17px; line-height: 1.4; font-weight: 700; }
+.close { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 50%; background: #f1f3ea; color: var(--cl-ink); cursor: pointer; }
+.close:hover { background: #e4e8d6; }
+.close svg { width: 18px; height: 18px; }
+.scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 6px 20px max(24px, env(safe-area-inset-bottom)); }
+.month h3 { position: sticky; top: 0; z-index: 1; margin: 0; padding: 16px 0 8px; background: #fbfcf8; color: var(--cl-muted); font-size: 12px; font-weight: 700; letter-spacing: 0; }
+.list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.entry { padding: 16px; border: 1px solid var(--cl-line); border-radius: 16px; background: #fff; }
+.meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; font-size: 12px; color: var(--cl-muted); }
+.badge { padding: 1px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; line-height: 1.7; }
+.kind_new { background: #151719; color: #ceef00; }
+.kind_improved { background: #e9f1b6; color: #3b4700; }
+.kind_fixed { background: #e8ecf1; color: #2b3745; }
+.asked { margin-inline-start: auto; color: #4d5f00; font-weight: 600; }
+.entry h4 { margin: 10px 0 6px; font-size: 15px; line-height: 1.5; font-weight: 700; }
+.entry p { margin: 0; font-size: 13px; line-height: 1.8; color: #343a31; }
+.more { display: inline-block; margin-top: 10px; color: #3d4a00; font-size: 13px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.empty { margin: 32px 0; text-align: center; color: var(--cl-muted); line-height: 1.8; }
+
+@media (max-width: 760px) {
+  .panel { inset-block: auto 0; inset-inline: 0; width: 100%; height: min(86dvh, 760px); border: 0; border-top: 1px solid #e0e3d9; border-radius: 22px 22px 0 0; box-shadow: 0 -10px 60px #15171925; }
+  .panel[open] { animation-name: sheet-in; }
+  .header { padding: 16px 18px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .panel[open] { animation: none; }
+}
+@keyframes drawer-in { from { opacity: 0; transform: translateX(18px); } to { opacity: 1; transform: translateX(0); } }
+@keyframes sheet-in { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: translateY(0); } }
