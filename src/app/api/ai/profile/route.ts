@@ -4,10 +4,26 @@ import { NextResponse } from 'next/server';
 import { generateWithVertex, isVertexConfigured, safePublicUrl, type VertexDiagnostics } from '@/lib/ai';
 import { firestore } from '@/lib/db/firestore';
 import { userUploadsBucket } from '@/lib/db/storage';
+import { getMembershipAccess } from '@/lib/membership/access';
+import { AI_PROFILE_LIMIT_CODE, aiProfileLimitMessage } from '@/lib/membership/ai-quota';
+import { readAiProfileQuota, releaseAiProfileUse, reserveAiProfileUse, type AiReservation } from '@/lib/membership/ai-usage';
 import { route } from '@/lib/security/policy';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
+
+const NO_STORE = { 'Cache-Control': 'no-store' };
+const QUOTA_UNAVAILABLE = 'לא ניתן לבדוק את מכסת היצירות כרגע. נסו שוב.';
+
+// What the builder still offers this account: the button label and its disabled state come from here.
+export const GET = route('ai.profile.quota', {}, async ({ user }) => {
+  try {
+    const quota = await readAiProfileQuota(user.uid, await getMembershipAccess(user.uid));
+    return NextResponse.json({ quota }, { headers: NO_STORE });
+  } catch {
+    return NextResponse.json({ error: QUOTA_UNAVAILABLE }, { status: 503, headers: NO_STORE });
+  }
+});
 
 export const POST = route('ai.profile', { body: { type: 'form', maxBytes: 256 * 1024 } }, async ({ request, user, body: form }) => {
   if (!form) return NextResponse.json({ error: 'לא הצלחנו לקרוא את הקבצים.' }, { status: 400 });
@@ -59,6 +75,17 @@ export const POST = route('ai.profile', { body: { type: 'form', maxBytes: 256 * 
     if (process.env.NODE_ENV === 'production') return NextResponse.json({ error: 'Vertex AI לא הוגדר בסביבה הזו.' }, { status: 503 });
     return NextResponse.json({ demo: true, name: '', headline: '', bio: '', skills: [], facts: [], sources: rawUrls });
   }
+  // The plan allowance (one generation for a free account, three a month for a paying one) is spent only by a request that
+  // is valid and will reach the model; a failed generation gives it back below.
+  let reservation: AiReservation;
+  let quota;
+  try {
+    const reserved = await reserveAiProfileUse(user.uid, await getMembershipAccess(user.uid));
+    if (!reserved.ok) return NextResponse.json({ code: AI_PROFILE_LIMIT_CODE, error: aiProfileLimitMessage(reserved.quota), quota: reserved.quota }, { status: 402, headers: NO_STORE });
+    ({ reservation, quota } = reserved);
+  } catch {
+    return NextResponse.json({ error: QUOTA_UNAVAILABLE }, { status: 503, headers: NO_STORE });
+  }
   const urls = [...new Set(rawUrls.map(url => { const parsed = new URL(url); parsed.hash = ''; return parsed.href; }))];
   const sourceManifest = [
     ...sourceIds.map((id, index) => ({ id: `document:${id}`, attachment: index + 1 })),
@@ -91,12 +118,13 @@ export const POST = route('ai.profile', { body: { type: 'form', maxBytes: 256 * 
     const unavailableUrls = urls.filter(url => !retrieved.has(url));
     if (urls.length && unavailableUrls.length === urls.length && !fileParts.length && !socialSources.length) throw new Error('No requested URL was retrieved');
     draft.facts = draft.facts.filter(fact => !unavailableUrls.includes(fact.source));
-    const response = { ...draft, demo: false, sources: [...allowedSources], generationId: requestId,
+    const response = { ...draft, demo: false, quota, sources: [...allowedSources], generationId: requestId,
       warnings: unavailableUrls.length ? ['חלק מהקישורים לא נקראו בהצלחה. בדקו את הטיוטה והוסיפו מסמך אם חסר מידע.'] : [] };
     log('success', response);
     return NextResponse.json(response, { headers: { 'Cache-Control': 'no-store', 'X-Profile-Generation-Id': requestId } });
   } catch {
     log('failed');
+    await releaseAiProfileUse(user.uid, reservation).catch(() => console.warn('ai_profile_quota_release_failed'));
     return NextResponse.json({ error: 'לא הצלחנו ליצור טיוטה מאומתת מהמקורות. נסו שוב או הוסיפו מסמך.', generationId: requestId }, { status: 502, headers: { 'Cache-Control': 'no-store' } });
   }
 });

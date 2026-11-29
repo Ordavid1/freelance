@@ -37,15 +37,58 @@ test('all profile fields and citation sources are validated before use', () => {
   }
 });
 
-test('profile route correlates diagnostics without logging source text and rejects failed URL-only retrieval', async () => {
-  for (const urlOnly of [false, true]) {
-    const logs = [];
+// The plan allowance (lib/membership/ai-quota.ts) is stubbed here: its own behaviour is covered in ai-profile-quota.test.mjs.
+const quotaModule = () => loadModule('src/lib/membership/ai-quota.ts');
+function planStubs(released, options = {}) {
+  const quota = quotaModule();
+  const state = options.state || 'trial';
+  return {
+    '@/lib/membership/access': { getMembershipAccess: async () => ({ state }) },
+    '@/lib/membership/ai-quota': quota,
+    '@/lib/membership/ai-usage': {
+      reserveAiProfileUse: async () => options.blocked
+        ? { ok: false, quota: quota.aiProfileQuota({ state }, { total: 9, months: {} }) }
+        : { ok: true, quota: quota.aiProfileQuota({ state }, { total: 1, months: {} }), reservation: { month: '2026-11' } },
+      releaseAiProfileUse: async (_uid, reservation) => { released.push(reservation); },
+      readAiProfileQuota: async () => quota.aiProfileQuota({ state }, null),
+    },
+  };
+}
+
+test('profile route refuses with 402 and never calls the model once the plan allowance is spent', async () => {
+  for (const state of ['trial', 'paid']) {
+    let modelCalls = 0;
     const route = load('src/app/api/ai/profile/route.ts', {
       'node:crypto': { createHash, randomUUID: () => 'generation-test' },
       '@/lib/profile-generation': profile,
       'next/server': { NextResponse },
       '@/lib/auth/session': { isSameOrigin: () => true, getCurrentUser: async () => ({ uid: 'private-user' }) },
       '@/lib/db/firestore': {}, '@/lib/db/storage': {},
+      ...planStubs([], { blocked: true, state }),
+      '@/lib/ai': { isVertexConfigured: () => true, safePublicUrl: () => true, generateWithVertex: async () => { modelCalls += 1; return valid; } },
+    });
+    const form = new FormData();
+    form.set('socialSources', JSON.stringify([{ provider: 'github', sourceText: 'Private professional source excerpt' }]));
+    const response = await route.POST(new Request('https://freelance-place.com/api/ai/profile', { method: 'POST', body: form }));
+    assert.equal(response.status, 402, state);
+    const body = await response.json();
+    assert.equal(body.code, 'AI_PROFILE_LIMIT');
+    assert.equal(body.quota.plan, state === 'paid' ? 'paid' : 'free');
+    assert.equal(modelCalls, 0);
+  }
+});
+
+test('profile route correlates diagnostics without logging source text and rejects failed URL-only retrieval', async () => {
+  for (const urlOnly of [false, true]) {
+    const logs = [];
+    const released = [];
+    const route = load('src/app/api/ai/profile/route.ts', {
+      'node:crypto': { createHash, randomUUID: () => 'generation-test' },
+      '@/lib/profile-generation': profile,
+      'next/server': { NextResponse },
+      '@/lib/auth/session': { isSameOrigin: () => true, getCurrentUser: async () => ({ uid: 'private-user' }) },
+      '@/lib/db/firestore': {}, '@/lib/db/storage': {},
+      ...planStubs(released),
       __console: { info: value => logs.push(JSON.parse(value)) },
       '@/lib/ai': { isVertexConfigured: () => true, safePublicUrl: () => true, generateWithVertex: async (_prompt, options) => {
         options.onDiagnostics({ finishReason: 'STOP', totalTokens: 100, urls: [] });

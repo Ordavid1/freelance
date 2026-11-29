@@ -12,6 +12,24 @@ export const ENTRY_CARD = {
   cta: 'לעמוד הסוכנות',
 } as const;
 
+/** The third sub tab of the workspace home and profile panels ("אני הדהאנטר"), next to the two role tabs. */
+export const TAB_LABEL = 'אני הדהאנטר';
+
+/** Home tab: two sentences above the entry card. Numbers come from the constants. */
+export const HOME_TAB_INTRO = [
+  'אתם מגייסים או משרד גיוס? פרסמו פרויקטים בשם הלקוחות שלכם, וכל פרויקט יקבל תג עם שם הסוכנות וקישור לעמוד שלכם.',
+  `השירות חינם. העמוד נפתח אחרי ${HEADHUNTER_MIN_PROJECTS} פרויקטים ואישור הצוות, ואפשר לבקש עמוד פעיל מיד כבר בהגשת הבקשה.`,
+] as const;
+
+/** Profile tab: shown while the owner's own page loads, when it cannot be read, and beside the page once it exists. */
+export const PROFILE_TAB = {
+  loading: 'טוענים את עמוד הסוכנות…',
+  unavailable: 'לא הצלחנו לטעון את עמוד הסוכנות כרגע. נסו לרענן בעוד רגע.',
+  pageHeading: 'העמוד שבניתם',
+  edit: 'עריכת העמוד',
+  progress: (published: number, required: number) => `${published} מתוך ${required} פרויקטים פורסמו`,
+} as const;
+
 export const EDITOR_TEXT = {
   title: 'עמוד הסוכנות שלי',
   pageTitle: 'עמוד הסוכנות',

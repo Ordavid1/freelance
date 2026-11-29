@@ -4,3 +4,18 @@
 .hh-entry p{margin:0;font-size:14px;line-height:1.7;color:#4b5258}
 .hh-entry-link{justify-self:start;display:inline-flex;gap:6px;align-items:center;padding:9px 16px;border-radius:10px;background:#151719;color:#ceef00;font-weight:700;font-size:14px;text-decoration:none}
 .hh-entry-link:hover{background:#25272a}
+
+/* The "אני הדהאנטר" sub tab. Links and spans only (no buttons), so the `.personal button` reset does not apply. */
+.hh-tab{display:grid;gap:12px}
+.hh-tab .hh-entry{margin-top:6px}
+.hh-tab-intro{margin:0;font-size:14px;line-height:1.75;color:#4b5258}
+.hh-tab-note{margin:18px 0;font-size:14px;color:#4b5258}
+.hh-tab-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-top:6px}
+.hh-tab-head h2{margin:0;font-size:16px;line-height:1.4;color:#151719}
+.hh-tab-pill{display:inline-block;padding:3px 11px;border-radius:999px;background:#eef1f4;color:#33383d;font-size:12px;font-weight:700}
+.hh-tab-pill-approved{background:#ceef00;color:#151719}
+.hh-tab-pill-rejected,.hh-tab-pill-suspended{background:#fde7e4;color:#8a1c12}
+.hh-tab-progress{margin:0;font-size:13px;color:#4b5258}
+.hh-tab-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.hh-tab-secondary{display:inline-flex;align-items:center;padding:9px 16px;border-radius:10px;border:1px solid #cfd3cc;background:#fff;color:#151719;font-weight:700;font-size:14px;text-decoration:none}
+.hh-tab-secondary:hover{background:#f4f5f0}

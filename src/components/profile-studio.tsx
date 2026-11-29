@@ -3,6 +3,7 @@ import { trackEvent } from '@/lib/analytics';
 import { humanCheckHeaders } from '@/lib/security/human-token-client';
 import { compressProfileImage } from '@/lib/profile/compress-image';
 import { portfolioLink } from '@/lib/profile/portfolio-link';
+import { aiProfileQuotaLabel, type AiProfileQuota } from '@/lib/membership/ai-quota';
 
 import { useEffect, useRef, useState } from 'react';
 import type { XPlaceProfileImport } from '@/lib/imports/types';
@@ -83,6 +84,7 @@ export function ProfileStudio({ userId }: { userId: string }) {
   const [avatarDragOver, setAvatarDragOver] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
+  const [aiQuota, setAiQuota] = useState<AiProfileQuota | null>(null);
   const [tag, setTag] = useState('');
   const [uploading, setUploading] = useState(false);
   const [fileLoadError, setFileLoadError] = useState('');
@@ -91,6 +93,13 @@ export function ProfileStudio({ userId }: { userId: string }) {
   const approvedLinksKey = `fz-profile-approved-links:${userId}`;
   const xplaceKey = `${XPLACE_IMPORT_KEY}:${userId}`;
   const dribbbleDraftKey = `${DRIBBBLE_DRAFT_KEY}:${userId}`;
+
+  // How many AI generations the plan still allows; unknown (null) until the server answers, and then the server stays the judge.
+  useEffect(() => {
+    let active = true;
+    void fetch('/api/ai/profile', { cache: 'no-store' }).then((response) => response.ok ? response.json() : null).then((data) => { if (active && data?.quota) setAiQuota(data.quota); }).catch(() => {});
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     try {
@@ -414,6 +423,7 @@ export function ProfileStudio({ userId }: { userId: string }) {
       form.set('socialSources', JSON.stringify(importedSources));
       const response = await fetch('/api/ai/profile', { method: 'POST', headers: await humanCheckHeaders('ai_profile'), body: form });
       const data = await response.json();
+      if (data.quota) setAiQuota(data.quota);
       if (!response.ok) throw new Error(data.error);
       trackEvent(data.demo ? 'profile_generation_demo' : 'profile_generation_completed');
       setProfile({ ...blank, ...data, website: links.Website || '', portfolio: links.Website || '' });
@@ -517,7 +527,8 @@ export function ProfileStudio({ userId }: { userId: string }) {
       <small className={styles.sourceHint}>GitHub מייבא שם, שם משתמש, תיאור, חברה, מיקום, אתר אישי וקישור לפרופיל. מאגרים וקוד אינם מיובאים.</small>
       <small className={styles.sourceHint}>LinkedIn מייבא שם, קישור לפרופיל, כותרת מקצועית ואימייל אם הם נמסרים בהרשאות החשבון. ניסיון תעסוקתי וכישורים אינם מיובאים.</small>
       <small>Dribbble מייבא שם, שם משתמש, ביוגרפיה, מיקום, אתר וקישור לפרופיל, ועד 20 עבודות שפורסמו (כותרות, תיאורים, תגיות וקישורים). הסרת הייבוא אינה מבטלת הרשאה. <a href="https://dribbble.com/account/applications" target="_blank" rel="noreferrer">ניהול הרשאות ↗</a></small>
-      <button type="button" className="generate-profile" disabled={busy || hasPendingImport || !hasSources} onClick={generate}>{busy ? 'יוצרים את הפרופיל…' : hasPendingImport ? 'מייבאים את המקורות…' : '✦ יצירת פרופיל בעזרת AI'}</button>
+      <button type="button" className="generate-profile" disabled={busy || hasPendingImport || !hasSources || aiQuota?.remaining === 0} onClick={generate}>{busy ? 'יוצרים את הפרופיל…' : hasPendingImport ? 'מייבאים את המקורות…' : '✦ יצירת פרופיל בעזרת AI'}</button>
+      {aiQuota && <small className="ai-quota" data-remaining={aiQuota.remaining}>{aiProfileQuotaLabel(aiQuota)}</small>}
     </div>
     <p role="status">{notice}</p>
     <div className="profile-template">
