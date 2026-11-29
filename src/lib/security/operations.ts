@@ -78,6 +78,7 @@ const scheduler = (emailEnv: string, audiencePath: `/${string}`, errors?: ErrorB
 export const operations = {
   // AI generation: the costly operations. Account budget, site-wide budget and a bot check.
   'ai.profile': { auth: { kind: 'user' }, account: 'active', limit: 'ai.profile', globalBudget: 'ai.profile', humanCheck: 'ai_profile', errors: signIn('יש להתחבר כדי לייבא פרופיל.') },
+  'ai.profile.quota': { auth: { kind: 'user' }, account: 'any', errors: signIn('יש להתחבר.') },
   'ai.projectBrief': { auth: { kind: 'user' }, account: 'active', limit: 'ai.projectBrief', globalBudget: 'ai.projectBrief', humanCheck: 'ai_project_brief', errors: signIn('יש להתחבר כדי להשתמש בכלי הניסוח.') },
 
   'config.firebase': { auth: { kind: 'public', reason: 'Public web client configuration (API key and project id are not secrets); the sign-in page needs it before any session exists.' } },

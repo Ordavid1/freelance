@@ -3,13 +3,15 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useViewer } from './viewer-context';
 import Link from 'next/link';
 import { useViewMode } from './view-mode';
+import { RoleChoice } from './role-choice';
+import { HeadhunterProfileTab } from './headhunter-entry';
 import { ProfileStudio } from './profile-studio';
 import { HANDOFF_PATHS } from '@/lib/imports/xplace/handoff';
 import { hasPendingHandoff, nextForPage, signInHref } from '@/lib/auth/safe-next';
 import { PendingImportNotice } from './xplace-pending-notice';
 import { compressProfileImage } from '@/lib/profile/compress-image';
-export function ProfileSetup() {
-  const { mode: role, setMode: setRole } = useViewMode();
+export function ProfileSetup({ headhunterEnabled = false }: { headhunterEnabled?: boolean }) {
+  const { mode: role, headhunter } = useViewMode();
   const viewer = useViewer();
   const sessionState = viewer.status === 'signed-in' ? 'signed-in' : viewer.status === 'anonymous' ? 'signed-out' : 'loading';
   const userId = viewer.user?.uid || '';
@@ -18,7 +20,8 @@ export function ProfileSetup() {
   useEffect(() => { setSignInNext(nextForPage(HANDOFF_PATHS.profile, window.location.search)); }, []);
   if (sessionState === 'loading') return <p role="status">בודקים את החיבור לחשבון…</p>;
   if (sessionState === 'signed-out') return <section className="signin-panel"><h2>מתחברים כדי לבנות את הפרופיל שלך</h2>{hasPendingHandoff(signInNext) && <PendingImportNotice/>}<p>יש להתחבר לחשבון Freelance Place לפני חיבור חשבונות מקצועיים, העלאת מסמכים ושמירת הפרופיל. אם החיבור הקודם פג, התחברו מחדש.</p><Link className="button button-dark" href={signInHref(signInNext)}>התחברות או פתיחת חשבון</Link></section>;
-  return <div><div className="role-choice" aria-label="תצוגת הפרופיל"><button type="button" aria-pressed={role === 'freelancer'} className={role === 'freelancer' ? 'selected' : ''} onClick={() => setRole('freelancer')}>אני פרילנסר/ית</button><button type="button" aria-pressed={role === 'publisher'} className={role === 'publisher' ? 'selected' : ''} onClick={() => setRole('publisher')}>אני מחפש/ת פרילנסר</button></div>{role === 'publisher' ? <PublisherProfileSetup /> : <ProfileStudio key={userId} userId={userId} />}</div>;
+  const onHeadhunterTab = headhunterEnabled && headhunter;
+  return <div><RoleChoice headhunterEnabled={headhunterEnabled} label="תצוגת הפרופיל" />{onHeadhunterTab ? <HeadhunterProfileTab /> : role === 'publisher' ? <PublisherProfileSetup /> : <ProfileStudio key={userId} userId={userId} />}</div>;
 }
 function PublisherProfileSetup() {
   const [name, setName] = useState(''); const [phone, setPhone] = useState(''); const [email, setEmail] = useState(''); const [website, setWebsite] = useState(''); const [logo, setLogo] = useState(''); const [busy, setBusy] = useState(false); const [notice, setNotice] = useState('');
