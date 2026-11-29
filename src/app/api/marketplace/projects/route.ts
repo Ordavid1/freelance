@@ -4,7 +4,7 @@ import { NextResponse } from 'next/server';
 import { firestore } from '@/lib/db/firestore';
 import { applyProjectCreated, invalidateAfterCounter, readHeadhunterForCounter, type CounterOutcome } from '@/lib/db/headhunters';
 import { liveMinisiteHandle, minisiteAfterCounter } from '@/lib/headhunters/pings';
-import { listFeedProjects, toPublicProject } from '@/lib/db/projects';
+import { getOpenProject, listFeedProjects, toPublicProject } from '@/lib/db/projects';
 import { onProjectClosed, onProjectPublished, type ProjectEventRecord } from '@/lib/projects/events';
 import { validateImportProvenance, validateProjectInput, type ProjectInput } from '@/lib/projects/validation';
 import { importErrorResponse, ImportError } from '@/lib/imports/errors';
@@ -24,6 +24,12 @@ export const GET = route('project.list', {}, async ({ request, user }) => {
       // An archived project is withdrawn from the product (no feed card, no page), so it also leaves its owner's list.
       const items = snapshot.docs.filter((doc) => doc.data().status !== 'archived').map((doc) => toPublicProject(doc.id, doc.data())).sort((a, b) => a.title.localeCompare(b.title));
       return NextResponse.json({ items }, { headers: { 'Cache-Control': 'no-store' } });
+    }
+    // One open project by slug, for a shared link whose project is outside the capped feed (the feed lists the newest 100).
+    const slug = new URL(request.url).searchParams.get('slug');
+    if (slug) {
+      const project = /^[A-Za-z0-9_-]{1,100}$/.test(slug) ? await getOpenProject(slug) : null;
+      return NextResponse.json({ items: project ? [project] : [] }, { headers: { 'Cache-Control': 'no-store' } });
     }
     const items = await listFeedProjects();
     return NextResponse.json({ items }, { headers: { 'Cache-Control': 'no-store' } });

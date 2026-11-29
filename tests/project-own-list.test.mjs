@@ -34,7 +34,7 @@ function setup(user = owner) {
       '@/lib/imports/errors': loadModule('src/lib/imports/errors.ts'),
       '@/lib/projects/events': { onProjectPublished: () => {}, onProjectClosed: () => {} },
       '@/lib/db/headhunters': noHeadhunters,
-      '@/lib/db/projects': { listFeedProjects: async () => [], toPublicProject: (slug, record) => ({ slug, title: record.title, status: record.status || 'open' }) },
+      '@/lib/db/projects': { listFeedProjects: async () => [], getOpenProject: async (slug) => slug === 'old-open' ? { slug, title: 'ישן', status: 'open' } : null, toPublicProject: (slug, record) => ({ slug, title: record.title, status: record.status || 'open' }) },
     },
   });
   return { route };
@@ -59,4 +59,12 @@ test('only the signed-in owner’s own projects are listed', async () => {
 test('the owner list still requires a signed-in user', async () => {
   const { route } = setup(null);
   assert.equal((await mine(route)).status, 401);
+});
+
+test('a shared link can fetch one open project by slug, even when it is outside the capped feed', async () => {
+  const { route } = setup(null);
+  const get = async (slug) => (await route.GET(new Request(`https://example.test/api/marketplace/projects?slug=${encodeURIComponent(slug)}`))).json();
+  assert.deepEqual((await get('old-open')).items.map((item) => item.slug), ['old-open']);
+  assert.deepEqual((await get('missing')).items, []);
+  assert.deepEqual((await get('bad slug/../')).items, [], 'a malformed slug never reaches the database');
 });

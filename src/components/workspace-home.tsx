@@ -3,12 +3,12 @@ import { projectSkillMatch, projectSkills } from '@/lib/projects/skills';
 import { countAvailable, countTagMatches, feedUniverse, filterFeed, projectDate, projectStatus as statusOf, type FeedPeriod, type FeedStatus } from '@/lib/projects/feed';
 import { ProjectDescription } from '@/components/project-description';
 import { HeadhunterTag } from '@/components/headhunter-tag';
-import { AI_AGENT_BADGE, SAMPLE_CLIENT_HISTORY, SAMPLE_FEED_HINT, SAMPLE_FOOTER_TEXT, showsAiBadge, showsLiveBadge } from '@/lib/projects/presentation';
+import { AI_AGENT_BADGE, PROJECT_NEEDS_HEADING, projectNeedsText, SAMPLE_CLIENT_HISTORY, SAMPLE_FEED_HINT, SAMPLE_FOOTER_TEXT, showsAiBadge, showsLiveBadge } from '@/lib/projects/presentation';
 import { LiveBadge } from '@/components/live-badge';
 import { EmploymentBadge } from '@/components/employment-badge';
-import { EMPLOYMENT_FIELD_LABEL, EMPLOYMENT_FILTER_ALL_LABEL, EMPLOYMENT_LABELS, EMPLOYMENT_TYPES, employmentTypeOf, isEmploymentType, type EmploymentFilter } from '@/lib/projects/employment';
+import { requiresQuote, EMPLOYMENT_FIELD_LABEL, EMPLOYMENT_FILTER_ALL_LABEL, EMPLOYMENT_LABELS, EMPLOYMENT_TYPES, employmentTypeOf, isEmploymentType, type EmploymentFilter } from '@/lib/projects/employment';
 import { useViewMode } from './view-mode';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
@@ -23,6 +23,8 @@ import { AuthControl } from '@/components/auth-control';
 import { AccountSafetyNotice } from './account-safety';
 import { HeadhunterHomeTab } from './headhunter-entry';
 import { RoleChoice } from './role-choice';
+import { ShareProjectButton } from './share-project-button';
+import { projectCardId, sharedProjectSlug } from '@/lib/projects/share-link';
 import { ChangelogButton } from './changelog';
 import { McpEntryLink } from './mcp-entry-link';
 import { ViewerProvider, useViewer } from '@/components/viewer-context';
@@ -35,9 +37,10 @@ const ProjectProposals = dynamic(() => import('@/components/project-proposals').
 const CloseProjectButton = dynamic(() => import('@/components/project-proposals').then((module) => module.CloseProjectButton));
 // The hard-coded demo cards in lib/data.ts have no project page and closed projects answer 404 there,
 // so only open projects from the database link to their own page.
-const demoSlugs = new Set(projects.map((project) => project.slug));
-const hasProjectPage = (project: Project) => !demoSlugs.has(project.slug) && statusOf(project) === 'open';
 // Welcome panel for visitors without a session; it replaces the personal KPIs, which only make sense signed in.
+// Built-in showcase cards and closed projects (no new proposals) get no share button.
+const demoSlugs = new Set(projects.map((project) => project.slug));
+const isShareable = (project: Project) => !demoSlugs.has(project.slug) && statusOf(project) === 'open';
 const WELCOME_TITLE='ברוכים הבאים.';
 const WELCOME_NOTE='התחברו כדי להקים פרופיל, להגיש הצעות ולנהל שיחות. אפשר לעיין בפרויקטים גם בלי חשבון.';
 const WELCOME_CTA='התחברות והקמת פרופיל';
@@ -66,6 +69,24 @@ function WorkspaceHomeContent({children, initialView = 'הבית שלי', initia
  // Until the session is known the home panel is laid out but invisible, so nothing misleading flashes and nothing shifts.
  const pendingHome = viewer.status==='loading' && view==='הבית שלי';
  const browsable = feedUniverse(liveProjects, projects);
+ // A shared link (/?project=<slug>) opens that card: once the project is in the feed, clear anything that would hide it,
+ // switch to the public feed, expand the card and bring it into view. It runs once per page load.
+ const [sharedSlug,setSharedSlug]=useState<string|null>(null);
+ useEffect(()=>{setSharedSlug(sharedProjectSlug(window.location.search))},[]);
+ // A shared project can be older than the capped feed: ask for it by slug once and merge it into the feed.
+ const askedForShared=useRef(false);
+ useEffect(()=>{if(!sharedSlug||askedForShared.current||browsable.some(project=>project.slug===sharedSlug))return;askedForShared.current=true;
+  void fetch(`/api/marketplace/projects?slug=${encodeURIComponent(sharedSlug)}`,{cache:'no-store'}).then(response=>response.ok?response.json():{items:[]}).then(data=>{const found=(data.items||[]).filter((item:Project)=>item.slug===sharedSlug);if(found.length)setLiveProjects(old=>[...old.filter(item=>item.slug!==sharedSlug),...found])}).catch(()=>{});
+ },[sharedSlug,browsable]);
+ useEffect(()=>{if(!sharedSlug||!browsable.some(project=>project.slug===sharedSlug))return;
+  setQuery('');setProjectStatus('all');setFeedPeriod('all');setProjectEmployment('all');setMatched(false);if(publisher)setPublisher(false);
+  setOpen(sharedSlug);setProjectsOpen(true);setPersonalOpen(false);setScrollTarget(sharedSlug);setSharedSlug(null);
+ },[sharedSlug,browsable]);
+ // Scrolling waits for the expanded card and the opened mobile panel to be laid out; it retries briefly while they settle.
+ const [scrollTarget,setScrollTarget]=useState<string|null>(null);
+ useEffect(()=>{if(!scrollTarget)return;let tries=0;let timer=0;
+  const attempt=()=>{const card=document.getElementById(projectCardId(scrollTarget));if(card){card.scrollIntoView({block:'start'});const top=card.getBoundingClientRect().top;if(Math.abs(top)<40&&tries>1){setScrollTarget(null);return}}if(++tries<12)timer=window.setTimeout(attempt,150);else setScrollTarget(null)};
+  timer=window.setTimeout(attempt,50);return()=>window.clearTimeout(timer)},[scrollTarget]);
  const feedFilters = { status: projectStatus, period: projectPeriod, employment: projectEmployment, query, tags, includeAdjacent };
  const tagMatchCount = countTagMatches(browsable, feedFilters);
  const feedProjects = (viewingOwn ? ownProjects.filter(project => !query || `${project.title} ${project.description} ${project.skills.join(' ')}`.toLowerCase().includes(query.toLowerCase())) : filterFeed(browsable, { ...feedFilters, matchTags: matched })).sort((a,b)=> {
@@ -96,8 +117,8 @@ function WorkspaceHomeContent({children, initialView = 'הבית שלי', initia
      setLiveProjects(close);
      setOpen((current) => current === project.slug ? null : current);
    };
-   return <article className={`studio-project ${isOpen ? 'expanded' : ''} ${projectStatusValue === 'closed' ? 'closed' : ''}`} key={project.slug}>
-     <div className={`project-summary${hasProjectPage(project) ? ' has-page-link' : ''}${project.headhunter ? ' has-hh-tag' : ''}`}>
+   return <article className={`studio-project ${isOpen ? 'expanded' : ''} ${projectStatusValue === 'closed' ? 'closed' : ''}`} id={projectCardId(project.slug)} key={project.slug}>
+     <div className={`project-summary${isShareable(project) ? ' has-share' : ''}${project.headhunter ? ' has-hh-tag' : ''}`}>
        {project.headhunter && <div className="project-category" onClick={(event) => { if (!(event.target as HTMLElement).closest('a')) setOpen(isOpen ? null : project.slug); }}>{categoryLabel}<HeadhunterTag headhunter={project.headhunter}/><small>{project.posted}</small></div>}
        <button className="expand-project" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : project.slug)}>
          {!project.headhunter && <div className="project-category">{categoryLabel}<small>{project.posted}</small></div>}
@@ -109,10 +130,10 @@ function WorkspaceHomeContent({children, initialView = 'הבית שלי', initia
        </button>
        {viewingOwn && projectStatusValue === 'open' && <CloseProjectButton projectSlug={project.slug} onClosed={closeProject}/>}
        <button className="studio-save" aria-label={saved.includes(project.slug) ? 'הסרת פרויקט שמור' : 'שמירת פרויקט'} aria-pressed={saved.includes(project.slug)} disabled={project.sample || projectStatusValue === 'closed'} onClick={() => void toggleSaved(project)}>{saved.includes(project.slug) ? '♥' : '♡'}</button>
-       {hasProjectPage(project) && <Link className="studio-open-page" href={`/projects/${encodeURIComponent(project.slug)}`} prefetch={false} aria-label="פתיחת עמוד הפרויקט" title="פתיחת עמוד הפרויקט"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></Link>}
+       {isShareable(project) && <ShareProjectButton slug={project.slug} title={project.title}/>}
      </div>
      {viewingOwn && (projectStatusValue !== 'closed' || isOpen) && <ProjectProposals projectSlug={project.slug} initialStatus={projectStatusValue}/>}
-     {isOpen && <div className="project-expanded"><div className="expanded-facts"><div><h3>על הלקוח/ה</h3><p>{project.client}{showsAiBadge(project) && <span className="ai-agent-badge">{AI_AGENT_BADGE}</span>}</p><small>{project.sample ? SAMPLE_CLIENT_HISTORY : project.clientHistory}</small>{project.sample && project.ownerPersona && <small>{project.ownerPersona}</small>}</div><div><h3>כישורים רלוונטיים</h3><div className="studio-tags">{projectSkills(project).map((skill) => <span key={skill}>{skill}</span>)}</div></div></div>{!viewingOwn && (projectStatusValue === 'closed' ? <p className="closed-project-note">הפרויקט נסגר ולא מקבל הצעות חדשות.</p> : <BidForm project={project.slug} sample={project.sample} employmentType={employmentTypeOf(project)} onSent={() => setSent((old) => old.includes(project.slug) ? old : [...old, project.slug])}/>)}</div>}
+     {isOpen && <div className="project-expanded"><div className="expanded-facts"><div><h3>על הלקוח/ה</h3><p>{project.client}{showsAiBadge(project) && <span className="ai-agent-badge">{AI_AGENT_BADGE}</span>}</p><small>{project.sample ? SAMPLE_CLIENT_HISTORY : project.clientHistory}</small>{project.sample && project.ownerPersona && <small>{project.ownerPersona}</small>}</div><div><h3>כישורים רלוונטיים</h3><div className="studio-tags">{projectSkills(project).map((skill) => <span key={skill}>{skill}</span>)}</div></div></div>{!viewingOwn && projectStatusValue === 'open' && <div className="project-needs"><h3>{PROJECT_NEEDS_HEADING}</h3><p>{projectNeedsText(requiresQuote(employmentTypeOf(project)))}</p></div>}{!viewingOwn && (projectStatusValue === 'closed' ? <p className="closed-project-note">הפרויקט נסגר ולא מקבל הצעות חדשות.</p> : <BidForm project={project.slug} sample={project.sample} employmentType={employmentTypeOf(project)} onSent={() => setSent((old) => old.includes(project.slug) ? old : [...old, project.slug])}/>)}</div>}
    </article>;
  })}<p className="feed-end">מצאת משהו מסקרן? כל הפרטים נפתחים כאן, בלי לאבד את המקום.</p></div><div className="workspace-public-content">{children}</div><div className="workspace-changelog-row"><ChangelogButton/>{mcpEntry&&<McpEntryLink/>}</div></main></div>
 }
