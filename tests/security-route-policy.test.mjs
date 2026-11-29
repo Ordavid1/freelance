@@ -160,7 +160,7 @@ const ACTIVE = [
 const ANY_MUTATING = [
   'billing.card', 'billing.confirm', 'billing.cancel', 'safety.block', 'safety.appeal', 'mailPreferences.update',
   'upload.delete', 'nango.connections.delete', 'dribbble.disconnect', 'project.close', 'proposal.withdraw',
-  'headhunter.handle.check', 'support.message', 'membership.access',
+  'headhunter.handle.check', 'support.message', 'membership.access', 'oauth.grants.revoke',
 ];
 
 test('account-state policy matches the plan: content and spend need an active account', () => {

@@ -21,7 +21,7 @@ test('registry: /ai is an information page behind the mcp switch, within the reg
   assert.equal(entry.kind, 'info');
   assert.equal(entry.requiresFeature, 'mcp');
   assert.equal(entry.published, '2026-11-28');
-  assert.equal(entry.modified, '2026-11-28');
+  assert.equal(entry.modified, '2026-11-29', 'revised when sign-in and an active trial or membership became required');
   assert.ok(entry.title.length >= 20 && entry.title.length <= 60, `title ${entry.title.length}`);
   assert.ok(entry.description.length >= 70 && entry.description.length <= 165, `description ${entry.description.length}`);
   assert.match(entry.llms.note, /^[\x20-\x7e]+$/, 'the llms note is English');
@@ -93,6 +93,19 @@ test('/ai copy: states what ships, names no product and promises nothing', () =>
   assert.doesNotMatch(all, /לוג|תיעוד בקשות|נשמר|שמירת|retention|log/i, 'nothing is said about logging or retention');
 });
 
+test('/ai copy: says sign-in and an active trial or membership are required, and never that the server is open', () => {
+  const all = JSON.stringify(content);
+  assert.match(content.summary, /משתמשים מחוברים/);
+  assert.match(content.summary, /תקופת ניסיון או חברות פעילה/);
+  assert.match(all, /למשתמשים מחוברים בלבד, עם תקופת ניסיון או חברות פעילה/);
+  assert.match(all, /התחברו עם חשבון Google/);
+  assert.match(all, /אפליקציות מחוברות/, 'where to disconnect');
+  assert.doesNotMatch(all, /בלי התחברות|בלי הרשמה|ללא התחברות|שרת MCP ציבורי|גישה: ציבורית|אין צורך להתחבר|לא צריך להתחבר/, 'no sentence still calls the server open');
+  assert.doesNotMatch(entry.description, /בלי הרשמה|שרת MCP ציבורי/);
+  assert.match(entry.description, /משתמשים מחוברים/);
+  assert.doesNotMatch(all.replace('"h1"', '').replaceAll(ORIGIN, ''), /\d/, 'no number that changes (the length of the trial, the price) is promised');
+});
+
 // ---- every surface, on and off ----
 const strip = (full, h1) => {
   const start = full.indexOf(`### ${h1}`);
@@ -110,7 +123,7 @@ test('llms.txt: the page and the MCP line appear only while mcp is served, and t
   assert.equal(off.includes(`${ORIGIN}${PATH}`) || off.includes('/mcp') || /MCP/.test(off), false);
   const on = llms.llmsTxt(undefined, MCP);
   assert.match(on, new RegExp(`\\n- \\[${entry.title}\\]\\(${ORIGIN}${PATH}\\): `), 'the page is listed under Product with its note');
-  assert.match(on, new RegExp(`\\n- \\[MCP server\\]\\(${ORIGIN}/mcp\\): [^\\n]*streamable HTTP[^\\n]*read-only[^\\n]*without sign-in`));
+  assert.match(on, new RegExp(`\\n- \\[MCP server\\]\\(${ORIGIN}/mcp\\): [^\\n]*streamable HTTP[^\\n]*read-only[^\\n]*signed-in users`));
   assert.ok(on.indexOf('[MCP server]') > on.indexOf('## Optional'), 'under Optional');
   assert.equal(withoutLines(withoutLines(on, `(${ORIGIN}${PATH})`), `(${ORIGIN}/mcp)`), off, 'only those two lines are added');
 });
@@ -250,7 +263,9 @@ test('isPrivatePath: /mcp is treated exactly like /api, and look-alike paths are
   for (const path of ['/mcpx', '/mcp-x', '/mcpshop', '/ai', '/ai/x', '/']) assert.equal(site.isPrivatePath(path), false, path);
   for (const path of ['/api', '/api/x']) assert.equal(site.isPrivatePath(path), true, path);
   assert.equal(site.isPrivatePath('/apix'), false);
-  assert.deepEqual(plain(site.apiPrefixes), ['/api', '/mcp']);
+  assert.deepEqual(plain(site.apiPrefixes), ['/api', '/mcp', '/oauth', '/.well-known']);
+  for (const path of ['/oauth/consent', '/oauth/token', '/.well-known/oauth-authorization-server']) assert.equal(site.isPrivatePath(path), true, path);
+  assert.equal(site.isPrivatePath('/oauthx'), false);
   const { normalizeIndexNowUrls } = loadModule('src/lib/seo/indexnow.ts', { env });
   assert.deepEqual(plain(normalizeIndexNowUrls([`${ORIGIN}/mcp`, `${ORIGIN}/mcp/x`, `${ORIGIN}${PATH}`])), [`${ORIGIN}${PATH}`], 'IndexNow skips the endpoint');
 });

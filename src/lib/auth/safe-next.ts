@@ -12,6 +12,9 @@ export function safeNextPath(next: string | null | undefined): string {
   // The headhunter page's public landing links signed-out visitors to sign in; they come back to it (where the signed-in view is
   // the apply form), with no query.
   if (next === HEADHUNTER_EDITOR_PATH) return HEADHUNTER_EDITOR_PATH;
+  // An AI assistant's connection request waits on the consent page behind the sign-in: exactly one 128-bit hex request id, nothing else.
+  const consent = /^\/oauth\/consent\?request=([0-9a-f]{32})$/.exec(next);
+  if (consent) return `/oauth/consent?request=${consent[1]}`;
   // Compare the raw path/query rather than normalizing an attacker-controlled URL.
   // Always build the result from constants; never send the supplied URL to navigation.
   const [path, query, extra] = next.split('?');

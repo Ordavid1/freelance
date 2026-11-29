@@ -1,7 +1,7 @@
 import 'server-only';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { createMcpServer } from '@/lib/mcp/server';
-import type { McpCaller } from '@/lib/mcp/policy';
+import { callerIdentity, type McpCaller, type McpUser } from '@/lib/mcp/policy';
 
 // One MCP request over stateless streamable HTTP. A server and a transport are created per request (the transport
 // refuses to be reused without sessions) and closed afterwards. The body was read and validated by the HTTP adapter
@@ -20,11 +20,12 @@ function declaredClient(body: Record<string, unknown>) {
   return { ...(clientName ? { clientName } : {}), ...(clientVersion ? { clientVersion } : {}) };
 }
 
-// One line per request: the JSON-RPC method, the status and the duration. Never params, arguments or addresses.
-function logRequest(body: Record<string, unknown>, status: number, started: number) {
+// One line per request: the JSON-RPC method, the status and the duration, and who: the salted hash of the user and the OAuth client
+// id (absent when the request was refused before a token was recognised). Never params, arguments, addresses, uids or emails.
+export function logMcpRequest(body: Record<string, unknown>, status: number, started: number, user?: McpUser) {
   const severity = status >= 500 ? 'ERROR' : status >= 400 ? 'WARNING' : 'INFO';
   const log = status >= 500 ? console.error : status >= 400 ? console.warn : console.info;
-  log(JSON.stringify({ event: 'mcp_request', severity, method: ascii(body.method) || 'unknown', status, ms: Date.now() - started, ...declaredClient(body) }));
+  log(JSON.stringify({ event: 'mcp_request', severity, method: ascii(body.method) || 'unknown', status, ms: Date.now() - started, ...(user ? callerIdentity({ user }) : {}), ...declaredClient(body) }));
 }
 
 async function quietly(close: () => Promise<void>) {
@@ -46,7 +47,7 @@ export async function serveMcp(request: Request, body: Record<string, unknown>, 
     await quietly(() => server.close());
     await quietly(() => transport.close());
   }
-  logRequest(body, response.status, started);
+  logMcpRequest(body, response.status, started, caller.user);
   // The result is private to the caller and never an indexable page.
   const headers = new Headers(response.headers);
   headers.set('Cache-Control', 'no-store');

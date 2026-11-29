@@ -18,6 +18,8 @@ import { rateLimitedResponse } from '@/lib/security/rate-limited-response';
 const MINUTE = 60_000;
 export const burstLimits = {
   'mcp.request': [{ windowMs: MINUTE, max: 120 }, { windowMs: 10 * MINUTE, max: 600 }],
+  // The OAuth endpoints of the MCP server: sign-in flows are rare, so this sits far below the endpoint's own ceiling.
+  'oauth.request': [{ windowMs: MINUTE, max: 60 }, { windowMs: 10 * MINUTE, max: 300 }],
 } as const;
 export type BurstAction = keyof typeof burstLimits;
 

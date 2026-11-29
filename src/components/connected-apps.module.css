@@ -1,0 +1,11 @@
+/* Connected apps: the AI assistants a user has approved for the MCP endpoint, with a disconnect button each. */
+.panel { display: grid; gap: 14px; max-width: 760px; margin: 18px 0; padding: clamp(18px, 3vw, 28px); background: #fff; border: 1px solid #e6e6f1; border-radius: 21px; line-height: 1.65; }
+.panel h2 { margin: 0; font-size: 18px; }
+.panel p { margin: 0; color: #5b6168; font-size: 14px; }
+.list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.item { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; border: 1px solid #e6e6f1; border-radius: 12px; }
+.name { font-weight: 600; overflow-wrap: anywhere; }
+.meta { display: block; font-size: 12px; color: #6c7076; font-weight: 400; }
+.disconnect { min-height: 40px; padding: 8px 16px; border: 1px solid #d4d7dd; border-radius: 10px; background: #fff; font-size: 13px; }
+.disconnect:disabled { opacity: .6; cursor: not-allowed; }
+.error { color: #a33333; }

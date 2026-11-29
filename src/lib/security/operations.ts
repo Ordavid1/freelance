@@ -8,6 +8,7 @@ import type { ActionKey, AnonymousAction, BudgetFeature } from '@/lib/security/r
 import type { BurstAction } from '@/lib/security/burst-limit';
 import type { HumanCheckAction } from '@/lib/security/human-check';
 import { HEADHUNTER_API_ERRORS } from '@/lib/headhunters/messages';
+import { absoluteUrl } from '@/lib/seo/site';
 
 export type Auth =
   /** A signed-in account is required. */
@@ -66,12 +67,20 @@ const SUPPORT: ErrorBodies = {
 };
 const SESSION: ErrorBodies = { origin: { error: 'Invalid request origin.' } };
 // An MCP client parses JSON-RPC, so every denial the adapter makes in front of the MCP endpoint is a JSON-RPC error with a null id.
-const jsonRpcError = (code: number, message: string) => ({ jsonrpc: '2.0', error: { code, message }, id: null });
+const jsonRpcError = (code: number, message: string, data?: unknown) => ({ jsonrpc: '2.0', error: { code, message, ...(data === undefined ? {} : { data }) }, id: null });
 const MCP: ErrorBodies = {
+  unauthenticated: jsonRpcError(-32001, 'Unauthorized: send a valid access token. Sign in through the OAuth flow described at the resource_metadata URL of the WWW-Authenticate header.'),
+  forbidden: jsonRpcError(-32003, 'Forbidden: this Freelance Place account has no active trial or membership, or its trial or membership has ended. Renew or start it on the membership page.', { code: 'MEMBERSHIP_REQUIRED', membership_url: absoluteUrl('/membership') }),
   origin: jsonRpcError(-32000, 'Forbidden: this origin may not call the endpoint.'),
   bodyInvalid: jsonRpcError(-32700, 'Parse error'),
   bodyTooLarge: jsonRpcError(-32600, 'Invalid Request: the body is too large.'),
   rateLimited: jsonRpcError(-32000, 'Rate limit reached. Retry after the number of seconds in the Retry-After header.'),
+};
+// The OAuth endpoints are called by clients, which parse the RFC 6749 error object.
+const OAUTH: ErrorBodies = {
+  bodyInvalid: { error: 'invalid_request', error_description: 'The request body is not valid.' },
+  bodyTooLarge: { error: 'invalid_request', error_description: 'The request body is too large.' },
+  rateLimited: { error: 'temporarily_unavailable', error_description: 'Rate limit reached. Retry after the number of seconds in the Retry-After header.' },
 };
 const scheduler = (emailEnv: string, audiencePath: `/${string}`, errors?: ErrorBodies) => ({ auth: { kind: 'scheduler' as const, emailEnv, audiencePath }, ...(errors ? { errors } : {}) });
 
@@ -161,7 +170,16 @@ export const operations = {
   'headhunter.handle.rename': { auth: { kind: 'user' }, account: 'active', limit: 'headhunter.handle', errors: HEADHUNTER },
 
   // MCP server for AI assistants (src/lib/mcp). Each tool call is authorised under its own operation below by the adapter in src/lib/mcp/policy.ts.
-  'mcp.transport': { auth: { kind: 'public', reason: 'MCP endpoint for AI assistants: JSON-RPC over HTTP with no cookies or other ambient credentials; every tool call is authorised separately under its own registry operation by the MCP adapter in src/lib/mcp/policy.ts.' }, burstLimit: 'mcp.request', errors: MCP },
+  'mcp.transport': { auth: { kind: 'public', reason: 'MCP endpoint for AI assistants: JSON-RPC over HTTP with no cookies or other ambient credentials. The handler requires an OAuth bearer access token issued by this site (src/lib/oauth), re-checks the account\'s trial or membership on every request, and each tool call is authorised separately under its own registry operation by the MCP adapter in src/lib/mcp/policy.ts.' }, burstLimit: 'mcp.request', errors: MCP },
+  // The authorization server of the MCP endpoint (src/lib/oauth), MCP authorization specification 2025-11-25.
+  'oauth.metadata.resource': { auth: { kind: 'public', reason: 'RFC 9728 protected resource metadata: a public document that names the MCP resource and its authorization server; no secret, no per-user data.' }, burstLimit: 'oauth.request' },
+  'oauth.metadata.server': { auth: { kind: 'public', reason: 'RFC 8414 authorization server metadata: a public document listing endpoints and supported methods; no secret, no per-user data.' }, burstLimit: 'oauth.request' },
+  'oauth.register': { auth: { kind: 'public', reason: 'RFC 7591 dynamic client registration for public clients: it creates a client record but no access; every grant still needs a signed-in user\'s consent. Limited per client address.' }, burstLimit: 'oauth.request', anonymousLimit: 'oauth.register', errors: OAUTH },
+  'oauth.authorize': { auth: { kind: 'public', reason: 'Starts the authorization code flow: validates the client, redirect URI and PKCE and stores a short-lived pending request. It grants nothing; the user must sign in and consent on the consent page. Limited per client address.' }, burstLimit: 'oauth.request', anonymousLimit: 'oauth.authorize', errors: OAUTH },
+  'oauth.token': { auth: { kind: 'public', reason: 'OAuth token endpoint for public clients: authorised by the single-use authorization code with its PKCE verifier, or by a rotating refresh token, both verified in the handler.' }, burstLimit: 'oauth.request', errors: OAUTH },
+  'oauth.consent': { auth: { kind: 'user' }, account: 'active', limit: 'mcp.consent', errors: signIn('יש להתחבר כדי לאשר חיבור.') },
+  'oauth.grants.list': { auth: { kind: 'user' }, account: 'any', errors: signIn('יש להתחבר כדי לצפות באפליקציות מחוברות.') },
+  'oauth.grants.revoke': { auth: { kind: 'user' }, account: 'any', errors: signIn('יש להתחבר כדי לנתק אפליקציה.') },
   'catalog.read': { auth: { kind: 'public', reason: 'Static public catalogue (categories, skills, guides, platform facts) already published on indexable pages and in llms.txt.' } },
   'agency.list': { auth: { kind: 'public', reason: 'Indexable agency (headhunter) minisites: name, handle and open-project counts already shown on public pages; no contact data.' } },
 

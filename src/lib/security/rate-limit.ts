@@ -11,6 +11,8 @@ const DAY = 24 * 60 * MINUTE;
 export const actionLimits = {
   'safety.change': [{ windowMs: 10 * MINUTE, max: 20 }, { windowMs: DAY, max: 100 }],
   'safety.appeal': [{ windowMs: DAY, max: 3 }],
+  // Approving or declining the connection of an AI assistant (src/lib/oauth).
+  'mcp.consent': [{ windowMs: 10 * MINUTE, max: 20 }, { windowMs: DAY, max: 100 }],
   'oauth.session': [{ windowMs: 10 * MINUTE, max: 10 }, { windowMs: DAY, max: 50 }],
   'oauth.import': [{ windowMs: 10 * MINUTE, max: 20 }, { windowMs: DAY, max: 100 }],
   'billing.checkout': [{ windowMs: 10 * MINUTE, max: 5 }, { windowMs: DAY, max: 30 }],
@@ -44,6 +46,9 @@ export const anonymousLimits = {
   // Guests have no account behind them, so they get less than signed-in accounts.
   'feedback.submit': [{ windowMs: 10 * MINUTE, max: 2 }, { windowMs: DAY, max: 5 }],
   'notifications.unsubscribe': [{ windowMs: 10 * MINUTE, max: 20 }, { windowMs: DAY, max: 100 }],
+  // MCP authorization server (src/lib/oauth). AI platforms register and connect from shared egress addresses, so these are generous.
+  'oauth.register': [{ windowMs: 10 * MINUTE, max: 60 }, { windowMs: DAY, max: 600 }],
+  'oauth.authorize': [{ windowMs: 10 * MINUTE, max: 60 }, { windowMs: DAY, max: 600 }],
 } as const;
 
 const HOUR = 60 * MINUTE;

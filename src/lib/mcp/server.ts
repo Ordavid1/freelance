@@ -24,7 +24,7 @@ export const mcpServerInfo = () => ({
 });
 
 export const mcpInstructions = () => [
-  `${SITE_NAME} is a Hebrew-first freelance marketplace for Israel: businesses post projects and freelancers send proposals. This server gives read-only, public access to its open projects, categories, skills, guides, agencies and platform facts. No sign-in is needed.`,
+  `${SITE_NAME} is a Hebrew-first freelance marketplace for Israel: businesses post projects and freelancers send proposals. This server gives read-only access to its open projects, categories, skills, guides, agencies and platform facts. It is available to signed-in Freelance Place users whose free trial or membership is active; a request from anyone else is refused.`,
   '',
   'Most content is in Hebrew. Answer in the language of the person you are helping and translate or summarise Hebrew text when that helps; keep names, skills and budgets as written.',
   '',

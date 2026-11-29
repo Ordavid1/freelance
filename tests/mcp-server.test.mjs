@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadModule } from './helpers/load-ts.mjs';
-import { CLIENT_ADDRESS, MCP_URL, SITE, callTool, captureLogs, exerciseEverything, hoursAgo, keysDeep, loadMcp, post, project, result, rpc, send } from './helpers/mcp-harness.mjs';
+import { CLIENT_ADDRESS, MCP_URL, SITE, TEST_USER, callTool, captureLogs, exerciseEverything, hoursAgo, keysDeep, loadMcp, post, project, result, rpc, send } from './helpers/mcp-harness.mjs';
 
 // The public MCP endpoint end to end: the exported POST of src/app/mcp/route.ts with stubbed data readers and runtime
 // switch; the MCP SDK, the policy adapters, the read model, the tools, resources and prompts are the real code.
@@ -525,18 +525,21 @@ test('one structured log line per request: method, status, duration and the decl
   const requests = lines.filter(line => line.event === 'mcp_request');
   assert.equal(requests.length, 3);
   const [init, call, refused] = requests;
-  assert.deepEqual(Object.keys(init).sort(), ['clientName', 'clientVersion', 'event', 'level', 'method', 'ms', 'severity', 'status']);
-  assert.deepEqual({ ...init, ms: 0, clientVersion: undefined }, { level: 'info', event: 'mcp_request', severity: 'INFO', method: 'initialize', status: 200, ms: 0, clientName: 'vil client "x"', clientVersion: undefined });
+  assert.deepEqual(Object.keys(init).sort(), ['clientName', 'clientVersion', 'client_id', 'event', 'level', 'method', 'ms', 'severity', 'status', 'uid_hash']);
+  assert.match(init.uid_hash, /^[0-9a-f]{16}$/);
+  assert.deepEqual({ ...init, ms: 0, clientVersion: undefined, uid_hash: 'h' }, { level: 'info', event: 'mcp_request', severity: 'INFO', method: 'initialize', status: 200, ms: 0, clientName: 'vil client "x"', clientVersion: undefined, client_id: TEST_USER.clientId, uid_hash: 'h' });
   assert.equal(init.clientVersion, longVersion.slice(0, 64));
   assert.equal(init.clientVersion.length, 64);
-  assert.deepEqual(Object.keys(call).sort(), ['event', 'level', 'method', 'ms', 'severity', 'status'], 'only initialize carries the client');
+  assert.deepEqual(Object.keys(call).sort(), ['client_id', 'event', 'level', 'method', 'ms', 'severity', 'status', 'uid_hash'], 'only initialize carries the declared client name and version');
   assert.equal(call.method, 'tools/call');
   assert.ok(Number.isFinite(call.ms) && call.ms >= 0);
   assert.deepEqual([refused.level, refused.severity, refused.status], ['warn', 'WARNING', 406]);
   const text = JSON.stringify(lines);
   assert.doesNotMatch(text, /secret-words|203\.0\.113|130\.211|react-shop/, 'no arguments, no address');
+  assert.equal(text.includes(TEST_USER.uid), false, 'the raw uid is never logged');
   const toolCall = lines.find(line => line.event === 'mcp_tool_call');
   assert.deepEqual([toolCall.tool, toolCall.operation, toolCall.outcome], ['search_projects', 'project.list', 'ok']);
+  assert.deepEqual([toolCall.client_id, toolCall.uid_hash], [TEST_USER.clientId, init.uid_hash], 'the tool line names the same user and client as the request line');
 });
 
 test('nothing an assistant receives carries a private field, an address, a client name or a showcase marker', async () => {

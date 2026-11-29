@@ -376,24 +376,27 @@ export function faqContent(facts: MembershipFacts): FaqContent {
   };
 }
 
-// /ai: the public MCP server. The page exists only while the 'mcp' runtime switch is on (registry `requiresFeature`), and it
+// /ai: the MCP server for signed-in members. The page exists only while the 'mcp' runtime switch is on (registry `requiresFeature`), and it
 // describes exactly the tools the server registers. It names no AI product and claims no compatibility or directory listing,
 // because client support for MCP varies and changes. Signed-in actions are mentioned as planned, without dates or features.
+// The server answers only users who signed in and whose trial or membership is active, the same rule as the website; the copy
+// states that without numbers, because the length of the trial and the price change (the facts come from get_platform_facts).
 export function aiContent(): InfoContent {
   const endpoint = absoluteUrl('/mcp');
   return {
-    h1: 'חיבור עוזרי AI ל־Freelance Place: שרת MCP ציבורי',
-    summary: `Freelance Place מפעיל שרת MCP ציבורי לקריאה בלבד. עוזר AI שמחובר אליו יכול לחפש פרויקטים פתוחים ולקרוא מדריכים ועובדות על השירות, בלי הרשמה ובלי מפתח. כתובת השרת: ${endpoint}`,
+    h1: 'חיבור עוזרי AI ל־Freelance Place: שרת MCP למשתמשים רשומים',
+    summary: `Freelance Place מפעיל שרת MCP לקריאה בלבד, למשתמשים מחוברים עם תקופת ניסיון או חברות פעילה. עוזר AI שמחובר אליו יכול לחפש פרויקטים פתוחים ולקרוא מדריכים ועובדות על השירות. כתובת השרת: ${endpoint}`,
     sections: [
       {
         id: 'what-is',
         heading: 'מה זה שרת ה־MCP של Freelance Place?',
-        answer: 'שרת MCP (Model Context Protocol) ציבורי שמאפשר לעוזרי AI לקרוא מידע מ־Freelance Place ישירות. הוא לקריאה בלבד, ואין צורך בהתחברות או במפתח.',
+        answer: 'שרת MCP (Model Context Protocol) שמאפשר לעוזרי AI לקרוא מידע מ־Freelance Place ישירות. הוא לקריאה בלבד, ופועל רק למי שמחובר לחשבון עם תקופת ניסיון או חברות פעילה.',
         list: {
           items: [
             `כתובת השרת, להעתקה: ${endpoint}`,
             'פרוטוקול: streamable HTTP.',
-            'גישה: ציבורית, בלי התחברות ובלי מפתח.',
+            'גישה: למשתמשים מחוברים בלבד, עם תקופת ניסיון או חברות פעילה.',
+            'התחברות: בחשבון Google הרגיל של האתר, דרך מסך אישור בעברית.',
             'הרשאות: קריאה בלבד.',
             'הכתובת מיועדת לעוזרי AI ולתוכנות, ולא לגלישה בדפדפן.',
           ],
@@ -425,13 +428,14 @@ export function aiContent(): InfoContent {
       {
         id: 'how-to-connect',
         heading: 'איך מחברים עוזר AI לשרת?',
-        answer: 'בעוזר AI שתומך בחיבור של שרת MCP מרוחק, מוסיפים מחבר מותאם אישית (custom connector) עם כתובת השרת. אין צורך בהתחברות.',
+        answer: 'בעוזר AI שתומך בחיבור של שרת MCP מרוחק, מוסיפים מחבר מותאם אישית (custom connector) עם כתובת השרת, ואז מתחברים לחשבון Freelance Place כשהעוזר מבקש.',
         list: {
           ordered: true,
           items: [
             'ודאו שעוזר ה־AI שלכם תומך בחיבור של שרת MCP מרוחק.',
             `הוסיפו מחבר מותאם אישית והדביקו בו את הכתובת: ${endpoint}`,
-            'אין צורך להתחבר או להזין מפתח. אחרי החיבור העוזר יכול להשתמש בכלים שלמעלה.',
+            'העוזר יפתח את עמוד ההתחברות של Freelance Place. התחברו עם חשבון Google, ובמסך שמופיע אשרו את החיבור.',
+            'אחרי האישור העוזר יכול להשתמש בכלים שלמעלה.',
           ],
         },
         paragraphs: ['עוזרים שונים תומכים ב־MCP בהיקף שונה, ולכן ייתכן שחלק מהכלים לא יהיו זמינים בכל עוזר.'],
@@ -445,13 +449,16 @@ export function aiContent(): InfoContent {
             'תיאורי הפרויקטים נכתבים על ידי משתמשי האתר. עוזר AI עשוי להציג אותם, אבל הצגת פרויקט אינה המלצה עליו או על מי שפרסם אותו.',
             'הבקשות לשרת מוגבלות בקצב. בקשות רבות מדי בזמן קצר עלולות להידחות, ואז צריך לנסות שוב מאוחר יותר.',
             'השרת אינו חושף נתוני חשבון או הודעות של משתמשים.',
+            'החיבור פועל כל עוד לחשבון יש תקופת ניסיון או חברות פעילה. כשהן מסתיימות השרת מפסיק לענות, ואפשר לחדש בעמוד החברות.',
+            'אפשר לנתק אפליקציה בכל רגע, בעמוד החברות תחת "אפליקציות מחוברות". הניתוק עוצר את הגישה מיד.',
           ],
         },
       },
     ],
     faq: [
-      { question: 'מה זה MCP?', answer: 'MCP (Model Context Protocol) הוא פרוטוקול פתוח שמאפשר לעוזרי AI להתחבר למקורות מידע ולכלים חיצוניים. ב־Freelance Place הוא משמש לקריאת מידע ציבורי בלבד.' },
-      { question: 'האם צריך להתחבר או לשלם כדי להשתמש בשרת?', answer: 'לא. השרת ציבורי, בלי התחברות ובלי מפתח, והקריאה ממנו אינה כרוכה בתשלום ל־Freelance Place. לעוזר ה־AI שבו משתמשים עשויים להיות תנאים ועלויות משלו.' },
+      { question: 'מה זה MCP?', answer: 'MCP (Model Context Protocol) הוא פרוטוקול פתוח שמאפשר לעוזרי AI להתחבר למקורות מידע ולכלים חיצוניים. ב־Freelance Place הוא משמש לקריאת מידע בלבד.' },
+      { question: 'מי יכול להשתמש בשרת?', answer: 'משתמשים שהתחברו לחשבון ב־Freelance Place ויש להם תקופת ניסיון פעילה או חברות פעילה, כמו באתר. אין מפתח להזין: ההתחברות נעשית במסך האישור. לעוזר ה־AI שבו משתמשים עשויים להיות תנאים ועלויות משלו.' },
+      { question: 'מה קורה כשתקופת הניסיון או החברות מסתיימות?', answer: 'השרת מפסיק לענות לעוזר, והוא מקבל הודעה עם קישור לעמוד החברות. אחרי חידוש החברות אפשר להמשיך להשתמש באותו חיבור.' },
       { question: 'האם עוזר AI יכול להגיש הצעה או לפרסם פרויקט בשמי?', answer: 'לא. השרת לקריאה בלבד ואין בו גישה לחשבון. הגשת הצעה ופרסום פרויקט נעשים באתר.' },
       { question: 'האם השרת מציג פרויקטים סגורים או פרטיים?', answer: 'לא. השרת מציג רק פרויקטים שפתוחים לקבלת הצעות.' },
     ],
