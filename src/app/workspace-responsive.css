@@ -258,7 +258,8 @@
   object-fit: contain;
 }
 
-.workspace-legal-links { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 10px; font-size: 13px; color: #493d62; }
+/* justify-content: flex-end is the physical left in this RTL layout: the support chat bubble sits bottom-right and must not cover these links. */
+.workspace-legal-links { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px 18px; margin-top: 10px; font-size: 13px; color: #493d62; }
 .mobile-panel-toggle { display: none; }
 .mobile-panel-content { display: contents; }
 @media (max-width: 760px) {
@@ -292,8 +293,8 @@
 .workspace-feed-footer { display: none; }
 /* "מה חדש" and the MCP link live beside the legal links in the side panel. Where that footer is hidden (phones and short desktop windows), this row keeps both reachable. */
 .workspace-changelog-row { display: none; margin-top: 18px; font-size: 13px; }
-@media (max-width: 760px) { .workspace-changelog-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; } }
-@media (min-width: 761px) and (max-height: 760px) { .workspace-changelog-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; } }
+@media (max-width: 760px) { .workspace-changelog-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; } }
+@media (min-width: 761px) and (max-height: 760px) { .workspace-changelog-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; } }
 @media (min-width: 761px) {
   html:has(.studio), body:has(.studio) { height: 100%; overflow: hidden; }
   body:has(.studio) > .site-footer { display: none; }
