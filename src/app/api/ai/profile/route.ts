@@ -4,10 +4,21 @@ import { NextResponse } from 'next/server';
 import { generateWithVertex, isVertexConfigured, safePublicUrl, type VertexDiagnostics } from '@/lib/ai';
 import { firestore } from '@/lib/db/firestore';
 import { userUploadsBucket } from '@/lib/db/storage';
+import { getMembershipAccess } from '@/lib/membership/access';
+import { enhancerLimitMessage, enhancerPlanFor } from '@/lib/membership/ai-quota-policy';
+import { readProfileEnhancerQuota, releaseProfileEnhancerUse, reserveProfileEnhancerUse } from '@/lib/membership/ai-quota';
 import { route } from '@/lib/security/policy';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
+
+// How many enhancer uses the caller has left (free: one in total; paying: three a month).
+export const GET = route('ai.profileQuota', {}, async ({ user }) => {
+  try {
+    const { state } = await getMembershipAccess(user.uid);
+    return NextResponse.json({ quota: await readProfileEnhancerQuota(user.uid, enhancerPlanFor(state)) }, { headers: { 'Cache-Control': 'no-store' } });
+  } catch { return NextResponse.json({ error: 'לא ניתן לטעון את מצב השימוש כרגע.' }, { status: 503, headers: { 'Cache-Control': 'no-store' } }); }
+});
 
 export const POST = route('ai.profile', { body: { type: 'form', maxBytes: 256 * 1024 } }, async ({ request, user, body: form }) => {
   if (!form) return NextResponse.json({ error: 'לא הצלחנו לקרוא את הקבצים.' }, { status: 400 });
@@ -80,6 +91,15 @@ export const POST = route('ai.profile', { body: { type: 'form', maxBytes: 256 * 
     outputSha256: output ? hash(output) : undefined,
     vertex: diagnostics ? { ...diagnostics, urls: diagnostics.urls.map(item => ({ urlSha256: hash(item.url), status: item.status })) } : undefined,
   }));
+  // The entitlement is checked on the server, after the request is known to be valid and before any model
+  // spend. The use is taken atomically and handed back below if we fail to produce a draft.
+  let reservation;
+  try {
+    const { state } = await getMembershipAccess(user.uid);
+    reservation = await reserveProfileEnhancerUse(user.uid, enhancerPlanFor(state));
+  } catch { return NextResponse.json({ error: 'לא ניתן לבדוק את מכסת השימוש כרגע. נסו שוב.' }, { status: 503, headers: { 'Cache-Control': 'no-store' } }); }
+  if (!reservation.ok) return NextResponse.json({ code: 'AI_QUOTA_EXHAUSTED', error: enhancerLimitMessage(reservation.quota), quota: reservation.quota }, { status: 402, headers: { 'Cache-Control': 'no-store' } });
+  const { quota } = reservation;
   try {
     const result = await generateWithVertex(`Source manifest (attachment numbers match the attached files in order):\n${JSON.stringify(sourceManifest)}\nExtract supported professional facts and synthesize the profile according to the system instructions. Cite each fact with a source id from this manifest.`, {
       files: fileParts, urls, systemInstruction: profileSystemInstruction,
@@ -91,12 +111,13 @@ export const POST = route('ai.profile', { body: { type: 'form', maxBytes: 256 * 
     const unavailableUrls = urls.filter(url => !retrieved.has(url));
     if (urls.length && unavailableUrls.length === urls.length && !fileParts.length && !socialSources.length) throw new Error('No requested URL was retrieved');
     draft.facts = draft.facts.filter(fact => !unavailableUrls.includes(fact.source));
-    const response = { ...draft, demo: false, sources: [...allowedSources], generationId: requestId,
+    const response = { ...draft, demo: false, quota, sources: [...allowedSources], generationId: requestId,
       warnings: unavailableUrls.length ? ['חלק מהקישורים לא נקראו בהצלחה. בדקו את הטיוטה והוסיפו מסמך אם חסר מידע.'] : [] };
     log('success', response);
     return NextResponse.json(response, { headers: { 'Cache-Control': 'no-store', 'X-Profile-Generation-Id': requestId } });
   } catch {
     log('failed');
+    await releaseProfileEnhancerUse(user.uid, reservation.month).catch(() => console.warn('profile_enhancer_release_failed'));
     return NextResponse.json({ error: 'לא הצלחנו ליצור טיוטה מאומתת מהמקורות. נסו שוב או הוסיפו מסמך.', generationId: requestId }, { status: 502, headers: { 'Cache-Control': 'no-store' } });
   }
 });

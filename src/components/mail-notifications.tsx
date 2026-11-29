@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { MailPreferences as Preferences } from '@/lib/notifications/preferences';
-import { useViewMode } from './view-mode';
+import { publishesProjects, useViewMode } from './view-mode';
 import { useViewer } from './viewer-context';
 import { MailTagGallery } from './mail-tag-gallery';
 
@@ -61,7 +61,7 @@ export function MailNotifications() {
   }
   if (loading || viewer.status !== 'signed-in') return null;
   if (loadError) return <div className="mail-notifications" role="alert">{loadError} <button type="button" onClick={() => setRetry(value => value + 1)}>ניסיון נוסף</button></div>;
-  if (!eligible || mode === 'publisher') return null;
+  if (!eligible || publishesProjects(mode)) return null;
   return <form className="mail-notifications" onSubmit={save} aria-labelledby="mail-notifications-title">
     <div className="mail-notifications-heading">
       <span className="mail-notifications-icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m4 7 8 6 8-6"/></svg></span>

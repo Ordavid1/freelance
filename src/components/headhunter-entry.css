@@ -4,3 +4,15 @@
 .hh-entry p{margin:0;font-size:14px;line-height:1.7;color:#4b5258}
 .hh-entry-link{justify-self:start;display:inline-flex;gap:6px;align-items:center;padding:9px 16px;border-radius:10px;background:#151719;color:#ceef00;font-weight:700;font-size:14px;text-decoration:none}
 .hh-entry-link:hover{background:#25272a}
+
+/* The headhunter sub tab of the workspace panel. */
+.hh-workspace p{margin:0 0 10px;font-size:14px;line-height:1.8;color:#4b5258}
+.hh-workspace .hh-entry{margin-top:16px}
+.hh-workspace-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
+.hh-workspace-head h2{margin:0;font-size:16px}
+.hh-workspace-preview{border:1px solid #e2e2db;border-radius:12px;background:#fff;overflow:hidden}
+.hh-workspace-actions{display:flex;flex-wrap:wrap;align-items:center;gap:14px;margin-top:14px}
+.hh-workspace-open{font-size:14px;font-weight:700;color:#151719;text-decoration:underline}
+.hh-workspace-pill{display:inline-flex;align-items:center;padding:2px 12px;border-radius:999px;background:#faf6e3;border:1px solid #d9d2b0;color:#4a4320;font-size:13px;font-weight:700}
+.hh-workspace-pill[data-status=approved]{background:#eef3c9;border-color:#cfd99a;color:#33400a}
+.hh-workspace-pill[data-status=rejected],.hh-workspace-pill[data-status=suspended]{background:#fbe9e5;border-color:#e6bdb3;color:#7a2f20}

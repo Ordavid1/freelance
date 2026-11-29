@@ -26,6 +26,26 @@ function load(path, stubs = {}) {
   return module.exports;
 }
 const profile = load('src/lib/profile-generation.ts');
+const quotaPolicy = loadModule('src/lib/membership/ai-quota-policy.ts');
+// An in-memory entitlement: the route's only dependencies on membership state and usage counters.
+function quotaStubs(state = 'trial', usedBefore = 0) {
+  const events = [];
+  let used = usedBefore;
+  return { events, stubs: {
+    '@/lib/membership/access': { getMembershipAccess: async () => ({ state }) },
+    '@/lib/membership/ai-quota-policy': quotaPolicy,
+    '@/lib/membership/ai-quota': {
+      readProfileEnhancerQuota: async (_uid, plan) => quotaPolicy.computeProfileEnhancerQuota(plan, { total: used, month: '', monthCount: used }),
+      reserveProfileEnhancerUse: async (_uid, plan) => {
+        const before = quotaPolicy.computeProfileEnhancerQuota(plan, { total: used, month: '', monthCount: used });
+        if (before.remaining <= 0) { events.push('denied'); return { ok: false, quota: before }; }
+        used += 1; events.push('reserved');
+        return { ok: true, month: '2026-11', quota: quotaPolicy.computeProfileEnhancerQuota(plan, { total: used, month: '', monthCount: used }) };
+      },
+      releaseProfileEnhancerUse: async () => { used -= 1; events.push('released'); },
+    },
+  } };
+}
 const valid = { name: ' Example ', headline: 'Developer', bio: '', portfolio: '', experience: '', education: '', skills: ['TypeScript', ' TypeScript '], facts: [{ text: 'Builds tools', source: 'github' }] };
 
 test('all profile fields and citation sources are validated before use', () => {
@@ -46,6 +66,7 @@ test('profile route correlates diagnostics without logging source text and rejec
       'next/server': { NextResponse },
       '@/lib/auth/session': { isSameOrigin: () => true, getCurrentUser: async () => ({ uid: 'private-user' }) },
       '@/lib/db/firestore': {}, '@/lib/db/storage': {},
+      ...quotaStubs().stubs,
       __console: { info: value => logs.push(JSON.parse(value)) },
       '@/lib/ai': { isVertexConfigured: () => true, safePublicUrl: () => true, generateWithVertex: async (_prompt, options) => {
         options.onDiagnostics({ finishReason: 'STOP', totalTokens: 100, urls: [] });
@@ -62,6 +83,48 @@ test('profile route correlates diagnostics without logging source text and rejec
     assert.equal(logs[0].vertex.totalTokens, 100);
     for (const secret of ['Private professional source excerpt', 'private-user', 'private-context']) assert.equal(JSON.stringify(logs).includes(secret), false);
   }
+});
+
+test('profile route enforces the enhancer entitlement on the server before any model call', async () => {
+  const cases = [
+    { state: 'trial', before: 0, expect: 200, label: 'free account, first use' },
+    { state: 'trial', before: 1, expect: 402, label: 'free account, second use' },
+    { state: 'paid', before: 2, expect: 200, label: 'paying account, third use' },
+    { state: 'paid', before: 3, expect: 402, label: 'paying account, fourth use' },
+  ];
+  for (const { state, before, expect, label } of cases) {
+    const { stubs, events } = quotaStubs(state, before);
+    let modelCalls = 0;
+    const route = load('src/app/api/ai/profile/route.ts', {
+      'node:crypto': { createHash, randomUUID: () => 'generation-test' }, '@/lib/profile-generation': profile, 'next/server': { NextResponse },
+      '@/lib/auth/session': { isSameOrigin: () => true, getCurrentUser: async () => ({ uid: 'u' }) }, '@/lib/db/firestore': {}, '@/lib/db/storage': {}, ...stubs,
+      '@/lib/ai': { isVertexConfigured: () => true, safePublicUrl: () => true, generateWithVertex: async (_p, options) => { modelCalls++; options.onDiagnostics({ finishReason: 'STOP', totalTokens: 1, urls: [] }); return valid; } },
+    });
+    const form = new FormData();
+    form.set('socialSources', JSON.stringify([{ provider: 'github', sourceText: 'excerpt' }]));
+    const response = await route.POST(new Request('https://freelance-place.com/api/ai/profile', { method: 'POST', body: form }));
+    const body = await response.json();
+    assert.equal(response.status, expect, label);
+    assert.equal(modelCalls, expect === 200 ? 1 : 0, `${label}: model calls`);
+    if (expect === 402) { assert.equal(body.code, 'AI_QUOTA_EXHAUSTED'); assert.equal(body.quota.remaining, 0); }
+    else assert.equal(body.quota.remaining, 0);
+  }
+});
+
+test('a failed generation hands the reserved use back, and the quota endpoint reports what is left', async () => {
+  const { stubs, events } = quotaStubs('trial', 0);
+  const route = load('src/app/api/ai/profile/route.ts', {
+    'node:crypto': { createHash, randomUUID: () => 'generation-test' }, '@/lib/profile-generation': profile, 'next/server': { NextResponse },
+    '@/lib/auth/session': { isSameOrigin: () => true, getCurrentUser: async () => ({ uid: 'u' }) }, '@/lib/db/firestore': {}, '@/lib/db/storage': {}, ...stubs,
+    '@/lib/ai': { isVertexConfigured: () => true, safePublicUrl: () => true, generateWithVertex: async () => { throw new Error('upstream'); } },
+  });
+  const form = new FormData();
+  form.set('socialSources', JSON.stringify([{ provider: 'github', sourceText: 'excerpt' }]));
+  const response = await route.POST(new Request('https://freelance-place.com/api/ai/profile', { method: 'POST', body: form }));
+  assert.equal(response.status, 502);
+  assert.deepEqual(events, ['reserved', 'released']);
+  const read = await (await route.GET(new Request('https://freelance-place.com/api/ai/profile'))).json();
+  assert.deepEqual(read.quota, { plan: 'free', period: 'lifetime', limit: 1, used: 0, remaining: 1 });
 });
 
 test('Vertex enforces the profile schema while keeping source content in the user role', async () => {

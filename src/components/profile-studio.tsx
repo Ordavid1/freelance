@@ -6,6 +6,7 @@ import { portfolioLink } from '@/lib/profile/portfolio-link';
 
 import { useEffect, useRef, useState } from 'react';
 import type { XPlaceProfileImport } from '@/lib/imports/types';
+import type { EnhancerQuota } from '@/lib/membership/ai-quota-policy';
 import { PlatformIcon, SourceCheck, SourceDisclosure } from './profile-source-icons';
 import { HandoffNotice, useAutoHandoff, useXPlaceFlags, useXPlaceIngest } from './xplace-handoff';
 import { XPlaceProfilePanel } from './xplace-profile-panel';
@@ -24,6 +25,10 @@ type StoredSource = { id: string; name: string; size: number };
 const blank: Profile = { name: '', headline: '', bio: '', skills: [], portfolio: '', experience: '', education: '' };
 const providerLabels: Record<SocialProvider, string> = { github: 'GitHub', linkedin: 'LinkedIn' };
 const DRIBBBLE_DRAFT_KEY = 'fz-dribbble-oauth-draft';
+function quotaText(quota: EnhancerQuota): string {
+  if (quota.plan === 'free') return quota.remaining > 0 ? 'בחשבון חינמי אפשר להשתמש ביצירת פרופיל בעזרת AI פעם אחת. חברים מקבלים 3 שימושים בחודש.' : 'השימוש החינמי ביצירת פרופיל בעזרת AI נוצל. חברים מקבלים 3 שימושים בחודש.';
+  return quota.remaining > 0 ? `נותרו ${quota.remaining} מתוך ${quota.limit} שימושים בחודש ביצירת פרופיל בעזרת AI.` : `ניצלתם את ${quota.limit} השימושים החודשיים. המכסה מתחדשת בתחילת החודש הבא.`;
+}
 const XPLACE_IMPORT_KEY = 'fz-xplace-import';
 
 function splitEntries(value: string) {
@@ -83,6 +88,7 @@ export function ProfileStudio({ userId }: { userId: string }) {
   const [avatarDragOver, setAvatarDragOver] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
+  const [quota, setQuota] = useState<EnhancerQuota | null>(null);
   const [tag, setTag] = useState('');
   const [uploading, setUploading] = useState(false);
   const [fileLoadError, setFileLoadError] = useState('');
@@ -91,6 +97,12 @@ export function ProfileStudio({ userId }: { userId: string }) {
   const approvedLinksKey = `fz-profile-approved-links:${userId}`;
   const xplaceKey = `${XPLACE_IMPORT_KEY}:${userId}`;
   const dribbbleDraftKey = `${DRIBBBLE_DRAFT_KEY}:${userId}`;
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/ai/profile', { cache: 'no-store' }).then(response => response.ok ? response.json() : null).then(data => { if (!cancelled && data?.quota) setQuota(data.quota); }).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [userId]);
 
   useEffect(() => {
     try {
@@ -413,7 +425,8 @@ export function ProfileStudio({ userId }: { userId: string }) {
       if (dribbbleSource) importedSources.push({ provider: 'dribbble', sourceText: dribbbleSource.sourceText });
       form.set('socialSources', JSON.stringify(importedSources));
       const response = await fetch('/api/ai/profile', { method: 'POST', headers: await humanCheckHeaders('ai_profile'), body: form });
-      const data = await response.json();
+      const { quota: nextQuota, ...data } = await response.json();
+      if (nextQuota) setQuota(nextQuota);
       if (!response.ok) throw new Error(data.error);
       trackEvent(data.demo ? 'profile_generation_demo' : 'profile_generation_completed');
       setProfile({ ...blank, ...data, website: links.Website || '', portfolio: links.Website || '' });
@@ -517,7 +530,8 @@ export function ProfileStudio({ userId }: { userId: string }) {
       <small className={styles.sourceHint}>GitHub מייבא שם, שם משתמש, תיאור, חברה, מיקום, אתר אישי וקישור לפרופיל. מאגרים וקוד אינם מיובאים.</small>
       <small className={styles.sourceHint}>LinkedIn מייבא שם, קישור לפרופיל, כותרת מקצועית ואימייל אם הם נמסרים בהרשאות החשבון. ניסיון תעסוקתי וכישורים אינם מיובאים.</small>
       <small>Dribbble מייבא שם, שם משתמש, ביוגרפיה, מיקום, אתר וקישור לפרופיל, ועד 20 עבודות שפורסמו (כותרות, תיאורים, תגיות וקישורים). הסרת הייבוא אינה מבטלת הרשאה. <a href="https://dribbble.com/account/applications" target="_blank" rel="noreferrer">ניהול הרשאות ↗</a></small>
-      <button type="button" className="generate-profile" disabled={busy || hasPendingImport || !hasSources} onClick={generate}>{busy ? 'יוצרים את הפרופיל…' : hasPendingImport ? 'מייבאים את המקורות…' : '✦ יצירת פרופיל בעזרת AI'}</button>
+      <button type="button" className="generate-profile" disabled={busy || hasPendingImport || !hasSources || quota?.remaining === 0} onClick={generate}>{busy ? 'יוצרים את הפרופיל…' : hasPendingImport ? 'מייבאים את המקורות…' : '✦ יצירת פרופיל בעזרת AI'}</button>
+      {quota && <p className={styles.quota} role="status">{quotaText(quota)}{quota.plan === 'free' && quota.remaining === 0 && <> <a href="/membership">לעמוד החברות</a></>}</p>}
     </div>
     <p role="status">{notice}</p>
     <div className="profile-template">

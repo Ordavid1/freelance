@@ -202,6 +202,8 @@ test('/api/ai/profile accepts xplace, rejects other providers and more than four
     '@/lib/db/firestore': {}, '@/lib/db/storage': {},
     '@/lib/security/rate-limit': { enforceActionLimit: async () => null, enforceGlobalBudget: async () => null },
     '@/lib/security/marketplace-policy': { accountWriteDenied: async () => null },
+    '@/lib/membership/access': { getMembershipAccess: async () => ({ state: 'trial' }) },
+    '@/lib/membership/ai-quota': {},
     '@/lib/ai': { isVertexConfigured: () => false, safePublicUrl: () => true, generateWithVertex: async () => { throw new Error('unexpected'); } },
   }, env: {} });
   const run = async (sources) => {

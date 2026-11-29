@@ -176,3 +176,6 @@
 .studio .linkFormActions button.xLinkButton:hover { background: var(--logo-lime-bright, #e0ff2a); }
 .studio .xOption p.xWarn { padding: 8px 12px; border-radius: 8px; background: #fff7e6; color: #6b4a0b; font-size: var(--x-small); }
 .studio .xOption p.xAlt { margin-top: 4px; padding-top: 12px; border-top: 1px solid #dce4de; font-size: var(--x-small); color: #4a5a50; }
+
+.studio .quota { font-size: 13px; color: #55584a; line-height: 1.7; margin: 8px 0 0; }
+.studio .quota a { color: inherit; text-decoration: underline; font-weight: 700; }

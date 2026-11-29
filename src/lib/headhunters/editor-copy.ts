@@ -12,6 +12,19 @@ export const ENTRY_CARD = {
   cta: 'לעמוד הסוכנות',
 } as const;
 
+/** The workspace sub tab for headhunters ("אני הדהאנטר") and the short explanation shown above the entry card on the home panel. */
+export const WORKSPACE_TAB = {
+  label: 'אני הדהאנטר',
+  intro: [
+    'מגייסים ומשרדי גיוס מנהלים כאן את הנוכחות שלהם: עמוד משלהם עם כל הפרויקטים שפרסמו, ופרטי קשר במקום אחד.',
+    'כל פרויקט שתפרסמו יקבל תג סוכנות שמוביל לעמוד, וכך פרילנסרים יכירו אתכם וימצאו את כל המשרות שלכם.',
+  ],
+  profileHeading: 'עמוד הסוכנות שלי',
+  profileEdit: 'עריכת העמוד',
+  profileOpen: 'לעמוד הציבורי',
+  profileLoading: 'טוענים את עמוד הסוכנות…',
+} as const;
+
 export const EDITOR_TEXT = {
   title: 'עמוד הסוכנות שלי',
   pageTitle: 'עמוד הסוכנות',
