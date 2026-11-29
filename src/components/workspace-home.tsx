@@ -8,7 +8,7 @@ import { LiveBadge } from '@/components/live-badge';
 import { EmploymentBadge } from '@/components/employment-badge';
 import { requiresQuote, EMPLOYMENT_FIELD_LABEL, EMPLOYMENT_FILTER_ALL_LABEL, EMPLOYMENT_LABELS, EMPLOYMENT_TYPES, employmentTypeOf, isEmploymentType, type EmploymentFilter } from '@/lib/projects/employment';
 import { useViewMode } from './view-mode';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
@@ -73,6 +73,11 @@ function WorkspaceHomeContent({children, initialView = 'הבית שלי', initia
  // switch to the public feed, expand the card and bring it into view. It runs once per page load.
  const [sharedSlug,setSharedSlug]=useState<string|null>(null);
  useEffect(()=>{setSharedSlug(sharedProjectSlug(window.location.search))},[]);
+ // A shared project can be older than the capped feed: ask for it by slug once and merge it into the feed.
+ const askedForShared=useRef(false);
+ useEffect(()=>{if(!sharedSlug||askedForShared.current||browsable.some(project=>project.slug===sharedSlug))return;askedForShared.current=true;
+  void fetch(`/api/marketplace/projects?slug=${encodeURIComponent(sharedSlug)}`,{cache:'no-store'}).then(response=>response.ok?response.json():{items:[]}).then(data=>{const found=(data.items||[]).filter((item:Project)=>item.slug===sharedSlug);if(found.length)setLiveProjects(old=>[...old.filter(item=>item.slug!==sharedSlug),...found])}).catch(()=>{});
+ },[sharedSlug,browsable]);
  useEffect(()=>{if(!sharedSlug||!browsable.some(project=>project.slug===sharedSlug))return;
   setQuery('');setProjectStatus('all');setFeedPeriod('all');setProjectEmployment('all');setMatched(false);if(publisher)setPublisher(false);
   setOpen(sharedSlug);setProjectsOpen(true);setPersonalOpen(false);setScrollTarget(sharedSlug);setSharedSlug(null);
