@@ -26,3 +26,11 @@ export function showsAiBadge(project: BadgeProject) {
 export function showsLiveBadge(project: BadgeProject) {
   return !isSyntheticProject({ sample: project.sample, ownerKind: project.ownerKind }) && statusOf(project) === 'open';
 }
+
+/** "What we need from you": the closing section of a project, on its card and on its page. A quoted (fixed-price) project asks for a proposal; a job asks for an application. */
+export const PROJECT_NEEDS_HEADING = 'מה נצטרך ממך';
+export function projectNeedsText(requiresQuote: boolean): string {
+  return requiresQuote
+    ? 'בהצעה שלך, ספר/י בקצרה על הגישה שלך, העבודה הרלוונטית שעשית, ומה היית רוצה לברר לפני שמתחילים. אפשר לעדכן את ההצעה לפני שליחתה.'
+    : 'במועמדות שלך, ספר/י בקצרה על הניסיון שלך ועל מה שמתאים לך במשרה. אין צורך בהצעת מחיר או בזמן אספקה.';
+}

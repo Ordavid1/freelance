@@ -15,12 +15,12 @@
 
 /* Feed card: the tag lives in a row beside the expand button (a link cannot sit inside a button). The row takes the
    padding the button's own category row has, and the button gives up its top padding to keep the card unchanged. */
-/* studio.css gives the row 30px (78px beside the open-page link) of left room inside the button's padding; outside the
-   button that padding is added here, so the posted time keeps clear of the save and open-page icons. */
+/* studio.css gives the row 30px (78px beside the share button) of left room inside the button's padding; outside the
+   button that padding is added here, so the posted time keeps clear of the save and share icons. */
 .project-summary.has-hh-tag>.project-category{flex-wrap:wrap;row-gap:6px;padding-top:30px;padding-right:30px;padding-left:60px;cursor:pointer}
-.project-summary.has-page-link.has-hh-tag>.project-category{padding-left:108px}
 .project-summary.has-hh-tag>.expand-project{padding-top:0}
-@media(max-width:760px){.project-summary.has-hh-tag>.project-category{padding-top:22px;padding-right:22px;padding-left:52px}.project-summary.has-page-link.has-hh-tag>.project-category{padding-left:100px}}
+.project-summary.has-share.has-hh-tag>.project-category{padding-left:108px}
+@media(max-width:760px){.project-summary.has-hh-tag>.project-category{padding-top:22px;padding-right:22px;padding-left:52px}.project-summary.has-share.has-hh-tag>.project-category{padding-left:100px}}
 
 /* Public discovery cards and the marketplace card: the tag is the first line of the card / sits beside the category chip. */
 .disc-card-tags{margin:0}

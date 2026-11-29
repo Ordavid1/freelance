@@ -60,27 +60,26 @@ test('server-provided projects are in the first paint next to the demo cards', (
   assert.ok(markup.includes('מחפשים קול חדש למותג קפה מקומי'), 'demo cards stay merged');
 });
 
-test('real and AI-agent cards link to their project page; demo cards and buttons do not', () => {
-  const markup = html({ initialProjects: [human, agent] });
-  const cards = markup.split('<article class="studio-project').slice(1);
-  const linked = cards.filter((card) => card.includes('class="studio-open-page"'));
-  assert.equal(linked.length, 2);
-  assert.match(markup, /<a href="\/projects\/real-human-1" class="studio-open-page" aria-label="פתיחת עמוד הפרויקט"/);
-  assert.match(markup, /href="\/projects\/agent%20project%2F2" class="studio-open-page" aria-label="פתיחת עמוד הפרויקט"/);
-  for (const slug of demoSlugs()) assert.ok(!markup.includes(`href="/projects/${slug}"`), `demo ${slug} must not be linked`);
+test('open feed cards carry a share button instead of a link; built-in showcase and closed cards do not', () => {
+  const closed = { ...base, slug: 'closed-project-3', title: 'פרויקט שנסגר', status: 'closed', createdAt: Date.now() - 3000 };
+  const markup = html({ initialProjects: [human, agent, closed] });
+  assert.ok(!markup.includes('href="/projects/'), 'no card links to the legacy project page');
+  const cards = markup.split('<article ').slice(1);
+  const shared = cards.filter((card) => card.includes('class="studio-share-project"'));
+  assert.equal(shared.length, 2, 'the two open projects');
+  assert.match(markup, /id="project-real-human-1"/);
+  assert.ok(shared.every((card) => card.includes('project-summary has-share')));
+  assert.ok(!shared.some((card) => card.includes('פרויקט שנסגר')));
   assert.doesNotMatch(markup, /<button[^>]*>(?:(?!<\/button>)[\s\S])*<a[\s>]/);
 });
 
-test('closed projects stay in the feed but get no page link, because their page answers 404', () => {
-  const closed = { ...base, slug: 'closed-project-3', title: 'פרויקט שנסגר', status: 'closed', createdAt: Date.now() - 3000 };
-  const markup = html({ initialProjects: [human, closed] });
-  const cards = markup.split('<article class="studio-project').slice(1);
-  const closedCard = cards.find((card) => card.includes('פרויקט שנסגר'));
-  assert.ok(closedCard, 'closed project is still listed');
-  assert.ok(closedCard.includes('project-closed-badge'));
-  assert.ok(!closedCard.includes('studio-open-page') && !closedCard.includes('has-page-link'));
-  assert.ok(!markup.includes('/projects/closed-project-3'));
-  assert.match(markup, /href="\/projects\/real-human-1" class="studio-open-page"/);
+test('a share link opens the home page on that card', () => {
+  const link = load('src/lib/projects/share-link.ts');
+  const url = new URL(link.projectShareUrl('agent project/2'));
+  assert.equal(url.pathname, '/');
+  assert.equal(link.sharedProjectSlug(url.search), 'agent project/2');
+  assert.equal(link.sharedProjectSlug('?x=1'), null);
+  assert.equal(link.projectCardId('abc'), 'project-abc');
 });
 
 test('every showcase card is closed: the four built-in cards and any AI-agent project from the database', () => {
@@ -94,7 +93,6 @@ test('every showcase card is closed: the four built-in cards and any AI-agent pr
   for (const card of rendered) {
     assert.ok(card.includes('project-closed-badge'), 'carries the closed tag');
     assert.ok(card.includes('ai-agent-badge'), 'keeps the AI-agent label');
-    assert.ok(!card.includes('studio-open-page') && !card.includes('has-page-link'), 'no page link');
     assert.ok(!card.includes('project-bottom'), 'no budget row inviting a proposal');
   }
 });
@@ -256,5 +254,16 @@ test('the separate close action remains available while proposal panels respect 
     const markup = render('closed');
     assert.match(markup, /הפרויקט סגור/);
     assert.doesNotMatch(markup, /סגירת הפרויקט/);
+  }
+});
+
+test('the expanded card and the project page share one "what we need from you" text', () => {
+  const presentation = load('src/lib/projects/presentation.ts');
+  assert.equal(presentation.PROJECT_NEEDS_HEADING, 'מה נצטרך ממך');
+  assert.match(presentation.projectNeedsText(true), /בהצעה שלך/);
+  assert.match(presentation.projectNeedsText(false), /במועמדות שלך/);
+  for (const file of ['src/components/workspace-home.tsx', 'src/app/projects/[slug]/page.tsx']) {
+    const source = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+    assert.ok(source.includes('projectNeedsText(requiresQuote(employmentTypeOf(project)))'), file);
   }
 });

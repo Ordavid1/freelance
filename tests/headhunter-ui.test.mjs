@@ -434,7 +434,7 @@ test('the feed card renders the tag beside the expand button, never inside a but
   const cards = html.split('<article ').slice(1).filter((card) => /פרויקט (מתויג|רגיל)/.test(card));
   const tagged = cards.find((card) => card.includes('פרויקט מתויג'));
   const untagged = cards.find((card) => card.includes('פרויקט רגיל'));
-  assert.match(tagged, /project-summary has-page-link has-hh-tag/);
+  assert.match(tagged, /project-summary has-share has-hh-tag/);
   assert.ok(tagged.indexOf('class="hh-tag"') < tagged.indexOf('class="expand-project"'), 'the tag row comes before the expand button in the DOM');
   const button = tagged.slice(tagged.indexOf('<button class="expand-project"'), tagged.indexOf('</button>', tagged.indexOf('<button class="expand-project"')));
   assert.doesNotMatch(button, /<a /, 'no link inside the expand button');

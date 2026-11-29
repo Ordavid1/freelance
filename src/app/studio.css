@@ -19,11 +19,6 @@
 .panel-view>p.welcome-note{font-size:13px;line-height:1.8}
 .welcome-cta{display:inline-flex;margin-top:14px;text-decoration:none}
 /* Link to a project's own page, placed beside the save button. */
-.studio-open-page{position:absolute;top:24px;left:66px;display:grid;place-items:center;width:30px;height:30px;color:#151719;border-radius:8px}
-.studio-open-page svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.studio-open-page:hover{color:#7060e8}
-.studio-open-page:focus-visible{outline:2px solid #7060e8;outline-offset:2px}
-.project-summary.has-page-link .project-category{padding-left:78px}
 .skill-filter-summary{font-size:12px;line-height:1.8;color:var(--ink);overflow-wrap:anywhere}.skill-filter-summary button{border:0;background:none;text-decoration:underline;color:inherit;font:inherit;cursor:pointer}.tag-filter:disabled{opacity:.6;cursor:not-allowed}
 .personal .publisher-setup button.publisher-save{display:inline-flex;align-items:center;justify-content:center;background:#145a4e;color:#fff;border:1px solid #145a4e;box-shadow:none;opacity:1}.personal .publisher-setup button.publisher-save:hover:not(:disabled){background:#0f483e;color:#fff;border-color:#0f483e}.personal .publisher-setup button.publisher-save:disabled{background:#145a4e;color:#fff;opacity:.55}
 .adjacent-work-choice{display:flex;align-items:center;gap:8px;font-size:12px;margin-top:14px;line-height:1.7}.adjacent-work-choice input{accent-color:#6a7900;width:16px;height:16px;flex:none}.skill-match-badge{display:inline-block;border-radius:8px;padding:5px 10px;font-size:11px;margin:0 0 8px;background:#edf5e4;color:#3c5928;max-width:100%;overflow-wrap:anywhere}.skill-match-badge.adjacent{background:#f6f2df;color:#725c20}
@@ -82,3 +77,13 @@
 .application-actions .button-outline{padding:11px 15px;background:#fff;border:1px solid #d8e1d6;color:#31584d}
 .application-actions button{border-radius:9px;background:#fff5f2;padding:10px 13px}
 @media(max-width:760px){.proposal-form{padding:17px}.proposal-form .proposal-row{grid-template-columns:1fr;gap:0}.project-close-action{padding:0 22px 20px}.project-summary:has(.project-close-action) .expand-project{padding-bottom:14px}.bid-comparison{padding:19px}.proposal-card{padding:16px}.application-card{padding:20px}.application-card .application-message{padding:13px 14px}}
+
+.project-needs{margin-top:18px;padding-top:16px;border-top:1px solid #e6e8f0}.project-needs h3{margin:0 0 6px;font-size:14px}.project-needs p{margin:0;font-size:13px;line-height:1.8;color:#6c7284;max-width:70ch}
+.studio-share{position:absolute;top:24px;left:66px;z-index:1}
+.studio-share-project{display:grid;place-items:center;width:30px;height:30px;padding:0;border:0;background:none;color:#151719;border-radius:8px;cursor:pointer}
+.studio-share-project svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.studio-share-project:hover{color:#7060e8}
+.studio-share-project:focus-visible{outline:2px solid #7060e8;outline-offset:2px}
+.studio-share-note{position:absolute;top:34px;left:0;white-space:nowrap;padding:6px 10px;border-radius:8px;background:#151719;color:#fff;font-size:12px;box-shadow:0 4px 14px #0002}
+.studio-share-note input{display:block;margin-top:6px;width:240px;font-size:12px;padding:4px 6px;border-radius:6px;border:0}
+.project-summary.has-share .project-category{padding-left:78px}
