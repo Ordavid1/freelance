@@ -28,6 +28,14 @@
 .panelHeader p { margin: 0; font-size: 11px; color: var(--chat-muted); }
 .close { display: grid; place-items: center; width: 32px; height: 32px; flex-shrink: 0; margin-inline-start: auto; padding: 5px; border: 1px solid transparent; border-radius: 50%; background: transparent; color: #63675f; transition: background .18s; }
 .close:hover { background: #f0f2e9; }
+.back { display: grid; place-items: center; width: 32px; height: 32px; flex-shrink: 0; margin-inline-end: -4px; padding: 5px; border: 1px solid transparent; border-radius: 50%; background: transparent; color: #63675f; cursor: pointer; transition: background .18s; }
+.back:hover { background: #f0f2e9; }
+.back svg { width: 20px; height: 20px; }
+.resume { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; margin-bottom: 12px; padding: 12px 14px; border: 1px solid #bed800; border-radius: 14px; background: #f6fbd4; color: var(--chat-ink); font: inherit; text-align: right; cursor: pointer; }
+.resume > span { display: grid; gap: 3px; min-width: 0; }
+.resume strong { font-size: 13px; font-weight: 600; }
+.resume > span > span { overflow: hidden; color: var(--chat-muted); font-size: 12px; white-space: nowrap; text-overflow: ellipsis; }
+.resume svg { width: 14px; height: 14px; flex-shrink: 0; }
 .close svg { width: 18px; height: 18px; }
 .thread { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 22px; scrollbar-width: thin; scrollbar-color: #d8ddcd transparent; }
 .eyebrow { display: block; text-align: right; font: 500 9px/1.5 var(--font-space), sans-serif; letter-spacing: 1px; color: #737a66; }

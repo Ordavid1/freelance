@@ -34,7 +34,7 @@ export default function SupportChatPanel({ open, onClose, onUnread, contactEmail
   const [announcement, setAnnouncement] = useState('');
   // The suggestion form is offered only while the server says the `feedback` switch is on (GET /api/support).
   const [feedbackOn, setFeedbackOn] = useState(false);
-  const [view, setView] = useState<'chat' | 'suggest'>('chat');
+  const [view, setView] = useState<'chat' | 'suggest' | 'home'>('chat');
   const inFlight = useRef(false);
   const initialContact = useRef(false);
   const sendingRef = useRef(false);
@@ -130,7 +130,7 @@ export default function SupportChatPanel({ open, onClose, onUnread, contactEmail
     const replies = messages.filter((message) => message.sender === 'support');
     const newReplies = replies.filter((message) => message.createdAt > lastSeen.current);
     // Replies that arrive while the suggestion form covers the thread stay unread until the visitor is back in the conversation.
-    const threadVisible = open && (view === 'chat' || !feedbackOn);
+    const threadVisible = open && (view === 'chat' || (view === 'suggest' && !feedbackOn));
     if (threadVisible && !document.hidden && nearBottom.current) {
       if (newReplies.length) setAnnouncement('התקבלה תשובה חדשה מהצוות.');
       lastSeen.current = Math.max(lastSeen.current, ...replies.map((reply) => reply.createdAt));
@@ -144,6 +144,7 @@ export default function SupportChatPanel({ open, onClose, onUnread, contactEmail
     if (sendingRef.current) return;
     sendingRef.current = true;
     sendVersion.current++;
+    setView('chat');
     setSending(true);
     setError('');
     nearBottom.current = true;
@@ -190,10 +191,12 @@ export default function SupportChatPanel({ open, onClose, onUnread, contactEmail
       onUnread(0);
     }
   }
-  const showWelcome = messages.length === 0;
+  const showWelcome = messages.length === 0 || view === 'home';
+  const lastMessage = messages[messages.length - 1];
   return <dialog ref={dialog} id="support-chat" className={styles.panel} dir="rtl" aria-labelledby="support-chat-title" onCancel={(event) => { event.preventDefault(); onClose(); }} onKeyDown={(event) => { if (event.key === 'Escape') onClose(); }}>
     <div className={styles.panelInner}>
       <header className={styles.panelHeader}>
+        {view === 'chat' && messages.length > 0 && <button type="button" className={styles.back} onClick={() => setView('home')} aria-label="חזרה למסך הראשי של הצ׳אט"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg></button>}
         <span className={styles.teamAvatar}><ChatIcon /><span /></span>
         <div><h2 id="support-chat-title">הצוות של Freelance Place</h2><p>אנשים אמיתיים, בצד השני.</p></div>
         <button type="button" className={styles.close} onClick={onClose} aria-label="מזעור שיחת התמיכה"><ChatIcon close /></button>
@@ -204,8 +207,9 @@ export default function SupportChatPanel({ open, onClose, onUnread, contactEmail
           <span className={styles.eyebrow} lang="en" dir="ltr">A LITTLE HELP. A REAL CONNECTION.</span>
           <div className={styles.welcomeTitle}><h3>יש שאלה?<br />בואו נדבר<span>.</span></h3><span className={styles.welcomeArt} aria-hidden="true"><ChatIcon /><i>✦</i></span></div>
           <p>מפרויקט ראשון ועד הפרטים הקטנים.<br />אנחנו כאן כדי לעזור להתקדם.</p>
+          {messages.length > 0 && <button type="button" className={styles.resume} onClick={() => setView('chat')}><span><strong>המשך השיחה עם הצוות</strong><span dir="auto">{lastMessage.text.length > 70 ? `${lastMessage.text.slice(0, 70)}…` : lastMessage.text}</span></span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true"><path d="M11 11 5 5m0 5V5h5" /></svg></button>}
           <div className={styles.greeting}><span aria-hidden="true">✦</span><p>היי, טוב שאתם כאן 👋<br />ספרו לנו במה אפשר לעזור.</p></div>
-          <div className={styles.topics} aria-label="נושאים נפוצים">{feedbackOn && <button type="button" className={`${styles.topic} ${styles.topicSuggest}`} onClick={() => setView('suggest')}><span>הצעת פיצ׳ר</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true"><path d="M11 11 5 5m0 5V5h5" /></svg></button>}{TOPICS.map((topic) => <button type="button" className={styles.topic} key={topic} onClick={() => { setDraft(`היי, אשמח לעזרה בנושא ${topic}. `); textarea.current?.focus(); }}><span>{topic}</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true"><path d="M11 11 5 5m0 5V5h5" /></svg></button>)}</div>
+          <div className={styles.topics} aria-label="נושאים נפוצים">{feedbackOn && <button type="button" className={`${styles.topic} ${styles.topicSuggest}`} onClick={() => setView('suggest')}><span>הצעת פיצ׳ר</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true"><path d="M11 11 5 5m0 5V5h5" /></svg></button>}{TOPICS.map((topic) => <button type="button" className={styles.topic} key={topic} onClick={() => { setDraft(`היי, אשמח לעזרה בנושא ${topic}. `); setView('chat'); textarea.current?.focus(); }}><span>{topic}</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true"><path d="M11 11 5 5m0 5V5h5" /></svg></button>)}</div>
         </div> : <>
           <div className={styles.threadIntro}>השיחה שלכם עם הצוות <span>✦</span></div>
           {messages.map((message, index) => <div key={message.id}>
