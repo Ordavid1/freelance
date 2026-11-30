@@ -224,7 +224,7 @@ const backdate = (conversationId, minutes) => {
 };
 const followupJob = (conversationId) => [...rows.entries()].find(([key, value]) => key.startsWith('supportSlackOutbox/') && value.type === 'followup' && value.conversationId === conversationId);
 
-test('a team reply that gets no answer for 30 minutes sends one friendly follow-up email with the conversation, and only one', async () => {
+test('a team reply that gets no answer for 30 minutes sends one friendly reminder email without any of the conversation, and only one', async () => {
   setup(); const fetch = transport();
   try {
     await service.sendSupportMessage(config, cookieToken, null, { ...input(), text: 'איך אני מגישה הצעה?', name: 'דנה כהן' });
@@ -243,7 +243,8 @@ test('a team reply that gets no answer for 30 minutes sends one friendly follow-
     assert.deepEqual(sent[0].body.to, [rows.get(`supportConversations/${conversationId}`).email]);
     assert.equal(sent[0].body.reply_to, config.inbox);
     assert.match(sent[0].body.subject, /עדיין כאן/);
-    assert.match(sent[0].body.text, /איך אני מגישה הצעה/); assert.match(sent[0].body.text, /צריך להשלים את הפרופיל/);
+    // The address is unverified, so no part of the chat may be in the email.
+    for (const part of ['איך אני מגישה הצעה', 'צריך להשלים את הפרופיל']) { assert.doesNotMatch(sent[0].body.text, new RegExp(part)); assert.doesNotMatch(sent[0].body.html, new RegExp(part)); }
     assert.match(sent[0].body.text, /שמחים להמשיך לעזור/);
     assert.equal(sent[0].body.headers['Auto-Submitted'], 'auto-generated');
     assert.ok(rows.get(`supportConversations/${conversationId}`).followupAt);
