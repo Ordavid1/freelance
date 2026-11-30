@@ -75,9 +75,7 @@ test('invalid model output is rejected with AI_INVALID', async () => {
     validOutput({ draft: 42 }), validOutput({ summary: undefined }),
   ];
   for (const output of bad) {
-    // The first answer is retried once, so both attempts must be bad.
-    const n = generate.mock.callCount();
-    generate.mock.mockImplementationOnce(async () => output, n); generate.mock.mockImplementationOnce(async () => output, n + 1);
+    reply(output);
     await assert.rejects(triageConversation(input()), (error) => error.message === 'AI_INVALID', JSON.stringify(output));
   }
 });
@@ -138,13 +136,14 @@ test('the facts name the support inbox, never the legal operator address', async
   } finally { if (previous === undefined) delete process.env.SUPPORT_INBOX_EMAIL; else process.env.SUPPORT_INBOX_EMAIL = previous; }
 });
 
-test('an empty or cut-short model answer is retried once, then succeeds', async () => {
+test('an empty or cut-short model answer is one call and a classified failure, so the outbox retries it inside its own lease and budget', async () => {
   vertexConfigured = true;
   const before = generate.mock.callCount();
+  const logged = mock.method(console, 'error', () => {});
   generate.mock.mockImplementationOnce(async () => { throw new Error('Vertex AI did not complete the response'); });
-  const result = await triageConversation(input());
-  assert.equal(result.triage.category, 'sales');
-  assert.equal(generate.mock.callCount() - before, 2);
+  try { await assert.rejects(triageConversation(input()), (error) => error.kind === 'incomplete'); }
+  finally { logged.mock.restore(); }
+  assert.equal(generate.mock.callCount() - before, 1);
 });
 
 test('provider failures are classified without exposing the provider message, and are not retried inline', async () => {

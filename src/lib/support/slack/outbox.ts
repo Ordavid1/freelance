@@ -14,6 +14,7 @@ type JobState = 'pending' | 'running' | 'done' | 'failed';
 type JobResult = 'done' | 'retry' | 'skipped' | 'failed';
 
 const MAX_ATTEMPTS = 8;
+const MAX_NOTICE_TRIES = 6;
 const LEASE_MS = 60_000;
 const PARENT_CLAIM_MS = 30_000;
 const MAX_BACKOFF_MS = 3_600_000;
@@ -70,7 +71,7 @@ export async function processSlackJob(jobId: string): Promise<JobResult> {
       const attempts = (data.attempts || 0) + 1;
       const leaseUntil = now + LEASE_MS;
       tx.update(ref, { state: 'running' satisfies JobState, attempts, leaseUntil, nextAt: leaseUntil });
-      return { ...data, attempts } as { type: SlackJobType; conversationId: string; messageId: string; attempts: number };
+      return { ...data, attempts } as { type: SlackJobType; conversationId: string; messageId: string; attempts: number; noticeOnly?: boolean; noticeCode?: string; noticeTries?: number };
     });
     if (!job) return 'skipped';
     try {
@@ -79,10 +80,24 @@ export async function processSlackJob(jobId: string): Promise<JobResult> {
       // Fixed event name plus a coarse code: no payloads, names, emails or provider bodies.
       const code = error instanceof SlackApiError ? error.code : error instanceof AiFailure ? `ai_${error.kind}` : error instanceof Error && error.message === 'AI_INVALID' ? 'ai_invalid' : 'error';
       console.error(JSON.stringify({ event: 'support_slack_job_failed', type: job.type, attempt: job.attempts, code }));
+      // The model work is over; only the "No AI draft" notice is left to deliver. It is retried on its own schedule, so a
+      // Slack hiccup at that moment cannot leave the agents without a notice, and the model is not called again.
+      if (job.noticeOnly) {
+        const tries = (job.noticeTries || 0) + 1;
+        if (tries >= MAX_NOTICE_TRIES) {
+          await ref.update({ state: 'failed' satisfies JobState, nextAt: FieldValue.delete(), leaseUntil: FieldValue.delete(), lastError: code });
+          return 'failed';
+        }
+        await ref.update({ state: 'pending' satisfies JobState, noticeTries: tries, nextAt: Date.now() + Math.min(2 ** tries * 30_000, MAX_BACKOFF_MS), leaseUntil: FieldValue.delete(), lastError: code });
+        return 'retry';
+      }
       if (job.attempts >= MAX_ATTEMPTS) {
-        await ref.update({ state: 'failed' satisfies JobState, nextAt: FieldValue.delete(), leaseUntil: FieldValue.delete(), lastError: code });
         // A draft that can never be produced must not fail silently: tell the agents to answer by hand.
-        if (job.type === 'draft' && config) await postTriageFailure(config, job.conversationId, jobId, code).catch(() => console.error('support_slack_triage_notice_failed'));
+        if (job.type === 'draft' && config) {
+          await ref.update({ state: 'pending' satisfies JobState, noticeOnly: true, noticeCode: code, noticeTries: 0, nextAt: Date.now(), leaseUntil: FieldValue.delete(), lastError: code });
+          return 'retry';
+        }
+        await ref.update({ state: 'failed' satisfies JobState, nextAt: FieldValue.delete(), leaseUntil: FieldValue.delete(), lastError: code });
         return 'failed';
       }
       const backoff = Math.min(2 ** job.attempts * 30_000, MAX_BACKOFF_MS);
@@ -111,7 +126,7 @@ export async function processDueSlackJobs(limit = 20) {
   return counts;
 }
 
-async function runJob(config: SlackConfig | null, jobId: string, job: { type: SlackJobType; conversationId: string; messageId: string }) {
+async function runJob(config: SlackConfig | null, jobId: string, job: { type: SlackJobType; conversationId: string; messageId: string; noticeOnly?: boolean; noticeCode?: string }) {
   // Intake triage (Phase 3) talks to the model and Firestore only, so it runs with or without Slack.
   if (job.type === 'feedbackTriage') {
     await triageFeedback(job.messageId);
@@ -119,7 +134,7 @@ async function runJob(config: SlackConfig | null, jobId: string, job: { type: Sl
   }
   if (!config) return;
   if (job.type === 'message') return postVisitorMessage(config, job.conversationId, job.messageId);
-  if (job.type === 'draft') return postDraft(config, job.conversationId, jobId);
+  if (job.type === 'draft') return job.noticeOnly ? postTriageFailure(config, job.conversationId, jobId, job.noticeCode || 'error') : postDraft(config, job.conversationId, jobId);
   if (job.type === 'feedback') return postFeedback(config, job.messageId);
   return refreshCard(config, job.conversationId);
 }

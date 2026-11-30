@@ -346,11 +346,21 @@ test('a draft that fails on every attempt ends with one "No AI draft" notice in 
     assert.equal(rows.get(`supportSlackOutbox/${draftJob}`).lastError, 'ai_timeout');
     assert.equal(slackCalls.filter((call) => call.body?.text === '🤖 No AI draft').length, 0, 'no notice while retries remain');
     rows.set(`supportSlackOutbox/${draftJob}`, { ...rows.get(`supportSlackOutbox/${draftJob}`), nextAt: 0, attempts: 7 });
-    assert.equal(await outbox.processSlackJob(draftJob), 'failed');
+    const callsBefore = triageCalls;
+    // The last model failure hands over to a notice-only run; a Slack error while posting it is retried, not dropped.
+    assert.equal(await outbox.processSlackJob(draftJob), 'retry');
+    assert.equal(rows.get(`supportSlackOutbox/${draftJob}`).noticeOnly, true);
+    slackHandler = () => Response.json({ ok: false, error: 'internal_error' });
+    assert.equal(await outbox.processSlackJob(draftJob), 'retry');
+    assert.equal(rows.get(`supportSlackOutbox/${draftJob}`).state, 'pending');
+    slackHandler = (method) => Response.json({ ok: true, ts: method === 'chat.postMessage' ? '1700000000.000999' : '0' });
+    rows.set(`supportSlackOutbox/${draftJob}`, { ...rows.get(`supportSlackOutbox/${draftJob}`), nextAt: 0 });
+    assert.equal(await outbox.processSlackJob(draftJob), 'done');
+    assert.equal(triageCalls, callsBefore, 'the model is not called again for the notice');
     const notices = slackCalls.filter((call) => call.method === 'chat.postMessage' && call.body.text === '🤖 No AI draft');
-    assert.equal(notices.length, 1);
-    assert.equal(notices[0].body.thread_ts, rows.get(`supportConversations/${conversationId}`).slack.ts);
-    assert.match(JSON.stringify(notices[0].body.blocks), /timed out/);
+    assert.equal(notices.length, 2, 'one failed attempt, then one delivered');
+    assert.equal(notices[1].body.thread_ts, rows.get(`supportConversations/${conversationId}`).slack.ts);
+    assert.match(JSON.stringify(notices[1].body.blocks), /timed out/);
     assert.equal(rows.get(`supportSlackDrafts/${draftJob}`).state, 'unavailable');
     assert.ok(logged.mock.calls.some((call) => String(call.arguments[0]).includes('"code":"ai_timeout"')));
   } finally { logged.mock.restore(); fetch.mock.restore(); triageImpl = async () => ({ triage: { category: 'support', urgency: 'normal', language: 'en', summary: 'Pricing question', needsHuman: false, reasons: [] }, draft: 'Thanks for asking. The team will follow up.' }); }

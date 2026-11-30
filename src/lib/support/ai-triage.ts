@@ -127,18 +127,14 @@ export async function triageConversation(input: { channel: 'chat' | 'email'; nam
   if (!isVertexConfigured() || !(await featureEnabled('ai'))) throw new AiUnavailable('AI_UNAVAILABLE');
   // Site-wide ceiling: when it is spent (or cannot be checked) the message still reaches the agents, just without a draft.
   if ((await consumeGlobalBudget('ai.supportTriage')).status !== 'ok') throw new AiUnavailable('AI_BUDGET');
-  // One more attempt for a model answer that is empty, cut short or not valid JSON; provider outages are retried later by the outbox.
-  const retryable: AiFailureKind[] = ['empty', 'incomplete', 'invalid'];
-  for (let attempt = 1; ; attempt++) {
-    try {
-      const result = await generateWithVertex(buildPrompt(input), { systemInstruction: SYSTEM_INSTRUCTION, responseJsonSchema: RESPONSE_SCHEMA, maxOutputTokens: MAX_OUTPUT_TOKENS });
-      return parseOutput(result);
-    } catch (error) {
-      const failure = error instanceof Error && error.message === 'AI_INVALID' ? new AiFailure('invalid') : classifyAiError(error);
-      if (attempt < 2 && retryable.includes(failure.kind)) continue;
-      // Fixed event name plus a coarse kind and status: no prompt, customer text or provider message.
-      console.error(JSON.stringify({ event: 'support_triage_failed', kind: failure.kind, status: failure.status, attempt }));
-      throw failure.kind === 'invalid' ? new Error('AI_INVALID', { cause: failure }) : failure;
-    }
-  }
-}
+  // One model call per job run: the outbox retries the whole job with backoff, so a retry always sits inside its own lease
+  // and is charged against the site-wide budget above.
+  try {
+    const result = await generateWithVertex(buildPrompt(input), { systemInstruction: SYSTEM_INSTRUCTION, responseJsonSchema: RESPONSE_SCHEMA, maxOutputTokens: MAX_OUTPUT_TOKENS });
+    return parseOutput(result);
+  } catch (error) {
+    const failure = error instanceof Error && error.message === 'AI_INVALID' ? new AiFailure('invalid') : classifyAiError(error);
+    // Fixed event name plus a coarse kind and status: no prompt, customer text or provider message.
+    console.error(JSON.stringify({ event: 'support_triage_failed', kind: failure.kind, status: failure.status }));
+    throw failure.kind === 'invalid' ? new Error('AI_INVALID', { cause: failure }) : failure;
+  }}
