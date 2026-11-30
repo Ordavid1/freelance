@@ -7,9 +7,11 @@ import { AiFailure, AiUnavailable, triageConversation } from '@/lib/support/ai-t
 import { triageFeedback } from '@/lib/feedback/triage';
 import { SlackApiError, postMessage, updateMessage } from '@/lib/support/slack/client';
 import { customerMessage, draftCard, triageFailedCard, feedbackCard, draftResolvedCard, parentCard, type ConversationCard, type Triage } from '@/lib/support/slack/blocks';
+import { supportConfig } from '@/lib/support/config';
+import { sendFollowUpIfUnanswered } from '@/lib/support/followup';
 import { supportSlackConfig, type SlackConfig } from '@/lib/support/slack/config';
 
-export type SlackJobType = 'message' | 'draft' | 'card' | 'feedback' | 'feedbackTriage';
+export type SlackJobType = 'message' | 'draft' | 'card' | 'feedback' | 'feedbackTriage' | 'followup';
 type JobState = 'pending' | 'running' | 'done' | 'failed';
 type JobResult = 'done' | 'retry' | 'skipped' | 'failed';
 
@@ -27,12 +29,12 @@ export function slackJobId(conversationId: string, messageId: string, type: Slac
  * Writes outbox jobs inside the caller's transaction. Jobs are keyed deterministically, so a retried
  * transaction rewrites the same documents instead of creating duplicates.
  */
-export function enqueueSlackJobs(tx: FirebaseFirestore.Transaction, conversationId: string, messageId: string, types: SlackJobType[]) {
+export function enqueueSlackJobs(tx: FirebaseFirestore.Transaction, conversationId: string, messageId: string, types: SlackJobType[], delayMs = 0) {
   const db = firestore();
   const now = Date.now();
   return types.map((type) => {
     const id = slackJobId(conversationId, messageId, type);
-    tx.set(db.collection('supportSlackOutbox').doc(id), { type, conversationId, messageId, state: 'pending' satisfies JobState, attempts: 0, nextAt: now, leaseUntil: 0, createdAt: Timestamp.fromMillis(now) }, { merge: false });
+    tx.set(db.collection('supportSlackOutbox').doc(id), { type, conversationId, messageId, state: 'pending' satisfies JobState, attempts: 0, nextAt: now + delayMs, leaseUntil: 0, createdAt: Timestamp.fromMillis(now) }, { merge: false });
     return id;
   });
 }
@@ -136,6 +138,11 @@ async function runJob(config: SlackConfig | null, jobId: string, job: { type: Sl
   if (job.type === 'message') return postVisitorMessage(config, job.conversationId, job.messageId);
   if (job.type === 'draft') return job.noticeOnly ? postTriageFailure(config, job.conversationId, jobId, job.noticeCode || 'error') : postDraft(config, job.conversationId, jobId);
   if (job.type === 'feedback') return postFeedback(config, job.messageId);
+  if (job.type === 'followup') {
+    const mail = supportConfig();
+    if (mail) await sendFollowUpIfUnanswered(mail, job.conversationId, job.messageId);
+    return;
+  }
   return refreshCard(config, job.conversationId);
 }
 

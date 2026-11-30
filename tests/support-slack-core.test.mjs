@@ -219,6 +219,64 @@ test('auto-replies and machine senders are not recorded as conversations', async
   } finally { fetch.mock.restore(); }
 });
 
+const backdate = (conversationId, minutes) => {
+  for (const [key, value] of rows.entries()) if (key.startsWith(`supportConversations/${conversationId}/messages/`) && value.createdAt?.toMillis) rows.set(key, { ...value, createdAt: { ...value.createdAt, toMillis: () => value.createdAt.toMillis() - minutes * 60_000 } });
+};
+const followupJob = (conversationId) => [...rows.entries()].find(([key, value]) => key.startsWith('supportSlackOutbox/') && value.type === 'followup' && value.conversationId === conversationId);
+
+test('a team reply that gets no answer for 30 minutes sends one friendly follow-up email with the conversation, and only one', async () => {
+  setup(); const fetch = transport();
+  try {
+    await service.sendSupportMessage(config, cookieToken, null, { ...input(), text: 'איך אני מגישה הצעה?', name: 'דנה כהן' });
+    const conversationId = service.digest(cookieToken);
+    await delivery.deliverAgentReply(config, conversationId, 'היי דנה, צריך להשלים את הפרופיל ואז אפשר להגיש.', { key: 'msg/f1', agentId: 'U0AGENT01' });
+    const [jobKey, job] = followupJob(conversationId);
+    assert.ok(job.nextAt - Date.now() > 29 * 60_000 && job.nextAt - Date.now() <= 30 * 60_000 + 1000, 'due in 30 minutes');
+    const id = jobKey.split('/')[1];
+    const emailsBefore = resendSent.length;
+    assert.equal(await outbox.processSlackJob(id), 'skipped', 'not due yet');
+    // 31 minutes later with no answer from the customer.
+    backdate(conversationId, 31); rows.set(jobKey, { ...rows.get(jobKey), nextAt: 0 });
+    assert.equal(await outbox.processSlackJob(id), 'done');
+    const sent = resendSent.slice(emailsBefore);
+    assert.equal(sent.length, 1);
+    assert.deepEqual(sent[0].body.to, [rows.get(`supportConversations/${conversationId}`).email]);
+    assert.equal(sent[0].body.reply_to, config.inbox);
+    assert.match(sent[0].body.subject, /עדיין כאן/);
+    assert.match(sent[0].body.text, /איך אני מגישה הצעה/); assert.match(sent[0].body.text, /צריך להשלים את הפרופיל/);
+    assert.match(sent[0].body.text, /שמחים להמשיך לעזור/);
+    assert.equal(sent[0].body.headers['Auto-Submitted'], 'auto-generated');
+    assert.ok(rows.get(`supportConversations/${conversationId}`).followupAt);
+    // A second team reply and its own job do not produce a second email while the customer stays silent.
+    await delivery.deliverAgentReply(config, conversationId, 'עדכון קטן מצידנו.', { key: 'msg/f2', agentId: 'U0AGENT01' });
+    backdate(conversationId, 31);
+    const second = [...rows.entries()].filter(([key, value]) => key.startsWith('supportSlackOutbox/') && value.type === 'followup' && key !== jobKey);
+    for (const [key] of second) { rows.set(key, { ...rows.get(key), nextAt: 0 }); await outbox.processSlackJob(key.split('/')[1]); }
+    assert.equal(resendSent.slice(emailsBefore).length, 1, 'one email per silence');
+  } finally { fetch.mock.restore(); }
+});
+
+test('no follow-up when the customer answered, the chat is closed, or the switch is off', async () => {
+  const run = async (mutate) => {
+    setup(); const fetch = transport();
+    try {
+      await service.sendSupportMessage(config, cookieToken, null, input());
+      const conversationId = service.digest(cookieToken);
+      await delivery.deliverAgentReply(config, conversationId, 'Here is the answer.', { key: 'msg/g1', agentId: 'U0AGENT01' });
+      const [jobKey] = followupJob(conversationId);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      await mutate(conversationId);
+      backdate(conversationId, 31); rows.set(jobKey, { ...rows.get(jobKey), nextAt: 0 });
+      const before = resendSent.length;
+      await outbox.processSlackJob(jobKey.split('/')[1]);
+      return resendSent.length - before;
+    } finally { fetch.mock.restore(); delete process.env.SUPPORT_FOLLOWUP; }
+  };
+  assert.equal(await run(async (id) => { await service.sendSupportMessage(config, cookieToken, null, { ...input(), id: crypto.randomUUID(), text: 'thanks!' }); }), 0, 'customer answered');
+  assert.equal(await run(async (id) => { await delivery.setConversationStatus(id, 'closed'); }), 0, 'closed');
+  assert.equal(await run(async () => { process.env.SUPPORT_FOLLOWUP = 'off'; }), 0, 'kill switch');
+});
+
 test('agent reply to a chat conversation is stored once per key and marks the conversation waiting', async () => {
   setup(); const fetch = transport();
   try {
