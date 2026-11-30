@@ -185,7 +185,8 @@ export default function SupportChatPanel({ open, onClose, onUnread, contactEmail
     const element = thread.current;
     if (!element) return;
     nearBottom.current = element.scrollHeight - element.scrollTop - element.clientHeight < 80;
-    if (nearBottom.current) {
+    // The home screen hides the thread, so scrolling it must not mark replies as read.
+    if (nearBottom.current && view !== 'home') {
       lastSeen.current = Math.max(lastSeen.current, ...messages.filter((message) => message.sender === 'support').map((message) => message.createdAt));
       remember(SEEN_KEY, String(lastSeen.current));
       onUnread(0);
