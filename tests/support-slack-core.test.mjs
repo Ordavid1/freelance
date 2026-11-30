@@ -70,8 +70,9 @@ await mock.module('next/headers.js', { namedExports: { cookies: async () => ({ g
 // Triage is replaced: the core tests exercise the outbox, not the model.
 let triageImpl = async () => ({ triage: { category: 'support', urgency: 'normal', language: 'en', summary: 'Pricing question', needsHuman: false, reasons: [] }, draft: 'Thanks for asking. The team will follow up.' });
 let triageCalls = 0;
-await mock.module('../src/lib/support/ai-triage.ts', { namedExports: { AiUnavailable: class AiUnavailable extends Error {}, triageConversation: async (input) => { triageCalls++; return triageImpl(input); } } });
+await mock.module('../src/lib/support/ai-triage.ts', { namedExports: { AiUnavailable: class AiUnavailable extends Error {}, AiFailure: class AiFailure extends Error { constructor(kind) { super(`AI_${kind.toUpperCase()}`); this.kind = kind; } }, triageConversation: async (input) => { triageCalls++; return triageImpl(input); } } });
 
+const { AiFailure, AiUnavailable } = await import('../src/lib/support/ai-triage.ts');
 const service = await import('../src/lib/support/service.ts');
 const delivery = await import('../src/lib/support/delivery.ts');
 const conversations = await import('../src/lib/support/conversations.ts');
@@ -330,6 +331,29 @@ test('processSlackJob draft posts one draft card in the thread and stores the tr
     assert.equal(rows.get(`supportConversations/${conversationId}`).triage.category, 'support');
     assert.equal(triageCalls, 1);
   } finally { fetch.mock.restore(); }
+});
+
+test('a draft that fails on every attempt ends with one "No AI draft" notice in the thread, with a coarse code only', async () => {
+  setup(); const fetch = transport(); const request = input();
+  const logged = mock.method(console, 'error', () => {});
+  try {
+    await service.sendSupportMessage(config, cookieToken, null, request);
+    const conversationId = service.digest(cookieToken);
+    await outbox.processSlackJob(jobId(conversationId, request.id, 'message'));
+    const draftJob = jobId(conversationId, request.id, 'draft');
+    triageImpl = async () => { throw new AiFailure('timeout'); };
+    assert.equal(await outbox.processSlackJob(draftJob), 'retry');
+    assert.equal(rows.get(`supportSlackOutbox/${draftJob}`).lastError, 'ai_timeout');
+    assert.equal(slackCalls.filter((call) => call.body?.text === '🤖 No AI draft').length, 0, 'no notice while retries remain');
+    rows.set(`supportSlackOutbox/${draftJob}`, { ...rows.get(`supportSlackOutbox/${draftJob}`), nextAt: 0, attempts: 7 });
+    assert.equal(await outbox.processSlackJob(draftJob), 'failed');
+    const notices = slackCalls.filter((call) => call.method === 'chat.postMessage' && call.body.text === '🤖 No AI draft');
+    assert.equal(notices.length, 1);
+    assert.equal(notices[0].body.thread_ts, rows.get(`supportConversations/${conversationId}`).slack.ts);
+    assert.match(JSON.stringify(notices[0].body.blocks), /timed out/);
+    assert.equal(rows.get(`supportSlackDrafts/${draftJob}`).state, 'unavailable');
+    assert.ok(logged.mock.calls.some((call) => String(call.arguments[0]).includes('"code":"ai_timeout"')));
+  } finally { logged.mock.restore(); fetch.mock.restore(); triageImpl = async () => ({ triage: { category: 'support', urgency: 'normal', language: 'en', summary: 'Pricing question', needsHuman: false, reasons: [] }, draft: 'Thanks for asking. The team will follow up.' }); }
 });
 
 test('Slack errors schedule retries with backoff, honour Retry-After, and fail after the attempt limit', async () => {
