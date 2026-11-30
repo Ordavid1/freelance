@@ -5,7 +5,10 @@ import { firestore } from '@/lib/db/firestore';
 import { validEmail, type SupportConfig } from '@/lib/support/config';
 
 /**
- * One friendly follow-up email when the team has answered a chat and the customer has been silent for 30 minutes.
+ * One friendly reminder email when the team has answered a chat and the customer has been silent for 30 minutes.
+ *
+ * The email never contains any part of the conversation. The address is typed by the visitor and is not verified, so a
+ * typo would otherwise send the chat to a stranger. It is only a nudge to go back to the chat, where the thread is kept.
  *
  * Rules (each one is enforced in sendFollowUpIfUnanswered):
  * - only chat conversations, only while the conversation is not closed;
@@ -16,13 +19,11 @@ import { validEmail, type SupportConfig } from '@/lib/support/config';
  * - the email is marked Auto-Submitted so other auto-responders never answer it. Replies go to the support inbox.
  */
 export const FOLLOWUP_DELAY_MS = 30 * 60_000;
-const MAX_TRANSCRIPT_MESSAGES = 10;
-const MAX_MESSAGE_CHARS = 1000;
 const configuredHourly = Number(process.env.FOLLOWUP_PER_HOUR);
 const FOLLOWUP_PER_HOUR = Number.isInteger(configuredHourly) && configuredHourly > 0 ? configuredHourly : 50;
 
 export type FollowUpResult = 'sent' | 'skipped';
-type TranscriptMessage = { sender: 'visitor' | 'support'; text: string };
+type LanguageMessage = { sender: 'visitor' | 'support'; text: string };
 
 export function followUpEnabled(env: Record<string, string | undefined> = process.env) {
   return !['off', 'false', '0', 'disabled'].includes((env.SUPPORT_FOLLOWUP ?? '').trim().toLowerCase());
@@ -36,10 +37,8 @@ const COPY = {
     dir: 'rtl' as const,
     subject: 'עדיין כאן בשבילך | Freelance Place',
     greeting: (name: string) => `היי ${name}!`,
-    intro: ['רצינו לוודא שהתשובה שלנו הגיעה אליך ושהכול ברור 🙂', 'לא קיבלנו ממך תשובה בצ׳אט, אז הנה השיחה שלנו כדי שיהיה קל להמשיך מאותה נקודה.'],
-    you: 'את/ה',
-    team: 'צוות Freelance Place',
-    outro: ['אנחנו שמחים להמשיך לעזור, בכל שאלה, גם קטנה. אפשר להשיב למייל הזה או לחזור לצ׳אט באתר ונמשיך משם.'],
+    intro: ['רצינו לוודא שהתשובה שלנו הגיעה אליך ושהכול ברור 🙂', 'לא קיבלנו ממך תשובה בצ׳אט, אז רצינו להזכיר שהשיחה שלנו ממתינה לך באתר, ושקל להמשיך מאותה נקודה.'],
+    outro: ['אנחנו שמחים להמשיך לעזור, בכל שאלה, גם קטנה. אפשר להשיב למייל הזה או לחזור לצ׳אט באתר, באותו דפדפן, ונמשיך משם.'],
     cta: 'חזרה ל-Freelance Place',
     signoff: 'מחכים לשמוע ממך,\nצוות Freelance Place',
     note: 'שלחנו לך את המייל הזה פעם אחת בלבד, כי השארת לנו כתובת מייל בצ׳אט.',
@@ -48,10 +47,8 @@ const COPY = {
     dir: 'ltr' as const,
     subject: 'Still here for you | Freelance Place',
     greeting: (name: string) => `Hi ${name}!`,
-    intro: ['We just wanted to make sure our answer reached you and that everything is clear 🙂', 'We have not heard back in the chat, so here is our conversation to make it easy to pick up where we left off.'],
-    you: 'You',
-    team: 'Freelance Place team',
-    outro: ['We would be happy to keep helping, with any question at all, however small. Just reply to this email or head back to the chat on the site and we will continue from there.'],
+    intro: ['We just wanted to make sure our answer reached you and that everything is clear 🙂', 'We have not heard back in the chat, so we wanted to let you know our conversation is waiting for you on the site, and it is easy to pick up where we left off.'],
+    outro: ['We would be happy to keep helping, with any question at all, however small. Just reply to this email or head back to the chat on the site, in the same browser, and we will continue from there.'],
     cta: 'Back to Freelance Place',
     signoff: 'Looking forward to hearing from you,\nThe Freelance Place team',
     note: 'You are getting this email once because you left us your address in the chat.',
@@ -63,21 +60,16 @@ function firstName(name: string) {
   return /^[\p{L}][\p{L}'’-]{0,29}$/u.test(first) ? first : '';
 }
 
-export function buildFollowUpEmail(input: { name: string; messages: TranscriptMessage[]; origin: string }) {
+export function buildFollowUpEmail(input: { name: string; messages: LanguageMessage[]; origin: string }) {
   const lastTeam = [...input.messages].reverse().find((message) => message.sender === 'support');
   const language: 'he' | 'en' = HEBREW.test(lastTeam?.text || input.messages.map((message) => message.text).join(' ')) ? 'he' : 'en';
   const copy = COPY[language];
   const name = firstName(input.name);
   const greeting = name ? copy.greeting(name) : language === 'he' ? 'היי!' : 'Hi there!';
-  const transcript = input.messages.slice(-MAX_TRANSCRIPT_MESSAGES).map((message) => ({ who: message.sender === 'support' ? copy.team : copy.you, text: message.text.replace(/\x00/g, '').trim().slice(0, MAX_MESSAGE_CHARS) }));
-  const text = [greeting, '', ...copy.intro.flatMap((line) => [line, '']), ...transcript.flatMap((item) => [`${item.who}:`, item.text, '']), ...copy.outro.flatMap((line) => [line, '']), input.origin, '', copy.signoff, '', '--', copy.note].join('\n');
+  const text = [greeting, '', ...copy.intro.flatMap((line) => [line, '']), ...copy.outro.flatMap((line) => [line, '']), input.origin, '', copy.signoff, '', '--', copy.note].join('\n');
   const align = language === 'he' ? 'right' : 'left';
-  const bubbles = transcript.map((item) => {
-    const mine = item.who === copy.you;
-    return `<div style="margin:0 0 10px;padding:10px 14px;border-radius:12px;background:${mine ? '#eef1f8' : '#e9f6ee'};white-space:pre-wrap"><div style="font-size:12px;font-weight:bold;color:#6b7385;margin-bottom:4px">${escapeHtml(item.who)}</div>${escapeHtml(item.text)}</div>`;
-  }).join('');
   const paragraphs = (lines: string[]) => lines.map((line) => `<p style="margin:0 0 14px">${escapeHtml(line)}</p>`).join('');
-  const html = `<!doctype html><html dir="${copy.dir}" lang="${language}"><body style="margin:0;padding:24px;background:#f6f7fb"><div dir="${copy.dir}" style="max-width:560px;margin:0 auto;padding:28px;background:#fff;border-radius:14px;font:16px/1.6 Arial,Helvetica,sans-serif;color:#1d2433;text-align:${align}"><h1 style="margin:0 0 16px;font-size:22px">${escapeHtml(greeting)}</h1>${paragraphs(copy.intro)}<div style="margin:18px 0">${bubbles}</div>${paragraphs(copy.outro)}<p style="margin:18px 0"><a href="${escapeHtml(input.origin)}" style="display:inline-block;padding:10px 18px;border-radius:10px;background:#2b5cff;color:#fff;text-decoration:none">${escapeHtml(copy.cta)}</a></p><p style="margin:0;white-space:pre-line">${escapeHtml(copy.signoff)}</p><hr style="border:0;border-top:1px solid #e5e8f0;margin:22px 0 12px"><p style="margin:0;font-size:13px;color:#6b7385">${escapeHtml(copy.note)}</p></div></body></html>`;
+  const html = `<!doctype html><html dir="${copy.dir}" lang="${language}"><body style="margin:0;padding:24px;background:#f6f7fb"><div dir="${copy.dir}" style="max-width:560px;margin:0 auto;padding:28px;background:#fff;border-radius:14px;font:16px/1.6 Arial,Helvetica,sans-serif;color:#1d2433;text-align:${align}"><h1 style="margin:0 0 16px;font-size:22px">${escapeHtml(greeting)}</h1>${paragraphs(copy.intro)}${paragraphs(copy.outro)}<p style="margin:18px 0"><a href="${escapeHtml(input.origin)}" style="display:inline-block;padding:10px 18px;border-radius:10px;background:#2b5cff;color:#fff;text-decoration:none">${escapeHtml(copy.cta)}</a></p><p style="margin:0;white-space:pre-line">${escapeHtml(copy.signoff)}</p><hr style="border:0;border-top:1px solid #e5e8f0;margin:22px 0 12px"><p style="margin:0;font-size:13px;color:#6b7385">${escapeHtml(copy.note)}</p></div></body></html>`;
   return { subject: copy.subject, text, html, language };
 }
 
