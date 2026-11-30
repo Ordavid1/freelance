@@ -136,6 +136,27 @@ export function draftCard(input: { draftId: string; draft: string | null; triage
   return { text: '🤖 AI draft', blocks };
 }
 
+const FAILURE_REASONS: Record<string, string> = {
+  ai_off: 'AI drafting is switched off',
+  ai_budget: 'the AI budget limit is reached',
+  ai_timeout: 'the model timed out',
+  ai_quota: 'the model quota is exhausted',
+  ai_unavailable: 'the model service is unavailable',
+  ai_rejected: 'the model request was rejected',
+  ai_incomplete: 'the model answer was cut short',
+  ai_empty: 'the model returned nothing',
+  ai_invalid: 'the model answer was not valid',
+};
+
+/** Posted when no AI draft can be produced, so the agents know to answer by hand. */
+export function triageFailedCard(code: string): { text: string; blocks: unknown[] } {
+  const reason = FAILURE_REASONS[code] ?? 'an unexpected error';
+  return {
+    text: '🤖 No AI draft',
+    blocks: [section(`:warning: *No AI draft for this message:* ${escapeSlack(reason)}. Please reply by hand.`)],
+  };
+}
+
 export function draftResolvedCard(input: { draft: string | null; triage: Triage; outcome: 'sent' | 'discarded' | 'superseded'; userId?: string; text?: string }): { text: string; blocks: unknown[] } {
   const who = input.userId ? `<@${escapeSlack(input.userId)}>` : '';
   const verb = input.outcome === 'superseded' ? '↪️ Superseded by a newer draft' : input.outcome === 'sent' ? `✅ Sent by ${who}` : `🗑️ Discarded by ${who}`;
