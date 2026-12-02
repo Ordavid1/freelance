@@ -187,6 +187,6 @@ test('privacy page: agency contact paragraph in the public-information section, 
   const section = privacy.slice(privacy.indexOf("id: 'visibility'"));
   assert.ok(section.indexOf(paragraph) > 0 && section.indexOf(paragraph) < section.indexOf("id: '", 10), 'inside the visibility section');
   const identity = loadModule('src/lib/legal/identity.ts');
-  assert.equal(identity.legalUpdated, '2026-11-28');
-  assert.equal(identity.legalUpdatedLabel, '28 בנובמבר 2026');
+  assert.equal(identity.legalUpdated, '2026-12-02');
+  assert.equal(identity.legalUpdatedLabel, '2 בדצמבר 2026');
 });

@@ -121,9 +121,11 @@ async function dribbbleGet<T>(path: string, accessToken: string): Promise<T> {
 }
 
 export async function fetchDribbbleImport(accessToken: string): Promise<DribbbleImport> {
-  const [user, rawShots] = await Promise.all([
+  const [user, rawShots, rawProjects] = await Promise.all([
     dribbbleGet<Record<string, unknown>>('/user', accessToken),
-    dribbbleGet<unknown>('/user/shots?per_page=20', accessToken),
+    dribbbleGet<unknown>('/user/shots?per_page=30', accessToken),
+    // Projects (curated groups of shots) enrich the import but never fail it.
+    dribbbleGet<unknown>('/user/projects?per_page=20', accessToken).catch(() => []),
   ]);
   if (!Array.isArray(rawShots)) throw new Error('Dribbble shots response is invalid');
 
@@ -137,7 +139,7 @@ export async function fetchDribbbleImport(accessToken: string): Promise<Dribbble
     ? cleanDribbbleText((user.links as Record<string, unknown>).web, 300)
     : '';
 
-  const shots = rawShots.slice(0, 20).flatMap((item) => {
+  const shots = rawShots.slice(0, 30).flatMap((item) => {
     if (!item || typeof item !== 'object') return [];
     const shot = item as Record<string, unknown>;
     // The API includes scheduled shots without `published_at`; only import published work.
@@ -145,12 +147,22 @@ export async function fetchDribbbleImport(accessToken: string): Promise<Dribbble
     const shotUrl = dribbbleUrl(shot.html_url);
     const title = cleanDribbbleText(shot.title, 140);
     if (!shotUrl || !title) return [];
-    const description = cleanDribbbleText(shot.description, 350);
+    const description = cleanDribbbleText(shot.description, 700);
     const tags = Array.isArray(shot.tags) ? shot.tags.map((tag) => cleanDribbbleText(tag, 60)).filter(Boolean).slice(0, 12) : [];
     return [{ title, description, url: shotUrl, tags }];
   });
-  const skills = [...new Set(shots.flatMap((shot) => shot.tags))].slice(0, 20);
-  const portfolio = shots.map((shot) => `${shot.title}${shot.description ? ` — ${shot.description}` : ''} (${shot.url})`).join('\n').slice(0, 4000);
+  const tagCounts = new Map<string, number>();
+  for (const tag of shots.flatMap((shot) => shot.tags)) tagCounts.set(tag.toLowerCase(), (tagCounts.get(tag.toLowerCase()) || 0) + 1);
+  // Most-used tags first: the disciplines the member returns to, not one-off labels.
+  const skills = [...new Set(shots.flatMap((shot) => shot.tags))].sort((a, b) => (tagCounts.get(b.toLowerCase()) || 0) - (tagCounts.get(a.toLowerCase()) || 0)).slice(0, 20);
+  const projects = (Array.isArray(rawProjects) ? rawProjects : []).slice(0, 20).flatMap((item) => {
+    if (!item || typeof item !== 'object') return [];
+    const project = item as Record<string, unknown>;
+    const projectName = cleanDribbbleText(project.name, 140);
+    return projectName ? [`${projectName}${cleanDribbbleText(project.description, 400) ? ` — ${cleanDribbbleText(project.description, 400)}` : ''}`] : [];
+  });
+  const teams = (Array.isArray(user.teams) ? user.teams : []).slice(0, 10).map((team) => team && typeof team === 'object' ? cleanDribbbleText((team as Record<string, unknown>).name, 120) : '').filter(Boolean);
+  const portfolio = shots.map((shot) => `${shot.title}${shot.description ? ` — ${shot.description}` : ''} (${shot.url})`).join('\n').slice(0, 9000);
   const sourceText = [
     `Dribbble profile: ${name}`,
     `Username: ${login}`,
@@ -158,14 +170,17 @@ export async function fetchDribbbleImport(accessToken: string): Promise<Dribbble
     bio ? `Bio: ${bio}` : '',
     location ? `Location: ${location}` : '',
     website ? `Website: ${website}` : '',
+    user.pro === true ? 'Dribbble Pro member' : '',
+    teams.length ? `Teams: ${teams.join(', ')}` : '',
+    skills.length ? `Shot tags (most used first): ${skills.join(', ')}` : '',
+    projects.length ? `Projects:\n${projects.join('\n')}` : '',
     `Recent public shots:\n${portfolio || 'No published shots returned.'}`,
-    skills.length ? `Shot tags: ${skills.join(', ')}` : '',
   ].filter(Boolean).join('\n').slice(0, 14_000);
 
   return {
     provider: 'dribbble',
     sourceText,
-    profile: { name, headline: '', bio, skills, portfolio, experience: '', education: '' },
+    profile: { name, headline: '', bio, skills, portfolio: portfolio.slice(0, 4000), experience: '', education: '' },
     url,
   };
 }

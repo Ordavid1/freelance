@@ -3,6 +3,8 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { NextResponse } from 'next/server';
 import { firestore } from '@/lib/db/firestore';
 import { userUploadsBucket } from '@/lib/db/storage';
+import { buildLinkedInExportText, isLinkedInExportEntry } from '@/lib/imports/linkedin/export';
+import { isZip, readZipEntries, ZipError } from '@/lib/imports/zip';
 import { route } from '@/lib/security/policy';
 
 export const runtime = 'nodejs';
@@ -26,6 +28,24 @@ export const GET = route('upload.list', {}, async ({ user }) => {
   }
 });
 
+const TEXT_EXTENSIONS = ['txt', 'md', 'csv'];
+
+/**
+ * A LinkedIn data export (the ZIP, or CSVs from it) is reduced at upload time to the allow-listed profile fields,
+ * stored as plain text like any other source, so the private rest of the archive is never kept.
+ * Returns null for a ZIP without LinkedIn profile files; a CSV that is not from LinkedIn stays as its own text.
+ */
+function convertStructuredUpload(extension: string, bytes: Buffer, name: string): Buffer | null {
+  if (extension === 'zip') {
+    if (!isZip(bytes)) return null;
+    const entries = readZipEntries(bytes, isLinkedInExportEntry);
+    const built = buildLinkedInExportText([...entries].map(([path, content]) => ({ name: path, text: content.toString('utf8') })));
+    return built ? Buffer.from(built.text, 'utf8') : null;
+  }
+  const built = buildLinkedInExportText([{ name, text: bytes.toString('utf8') }]);
+  return built ? Buffer.from(built.text, 'utf8') : bytes;
+}
+
 function safeName(name: string) {
   return name.replace(/[\\/\u0000-\u001f\u007f]/g, '_').slice(-160) || 'source-file';
 }
@@ -34,14 +54,23 @@ export const POST = route('upload.create', { body: { type: 'form', maxBytes: MAX
   const file = form?.get('file');
   if (!(file instanceof File) || !file.size || file.size > MAX_BYTES) return NextResponse.json({ error: 'אפשר להעלות מסמך אחד עד 8MB.' }, { status: 400 });
   const extension = safeName(file.name).toLowerCase().split('.').pop();
-  if (!['pdf', 'txt', 'md'].includes(extension || '')) return NextResponse.json({ error: 'אפשר להעלות PDF, TXT או Markdown בלבד.' }, { status: 415 });
-  const bytes = Buffer.from(await file.arrayBuffer());
+  if (!['pdf', 'zip', ...TEXT_EXTENSIONS].includes(extension || '')) return NextResponse.json({ error: 'אפשר להעלות PDF, TXT, Markdown, או קובץ ZIP/CSV של ייצוא הנתונים מ־LinkedIn.' }, { status: 415 });
+  let bytes: Buffer = Buffer.from(await file.arrayBuffer());
   let validText = true;
-  if (extension !== 'pdf') {
+  if (TEXT_EXTENSIONS.includes(extension || '')) {
     try { new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { validText = false; }
   }
-  if ((extension === 'pdf' && !bytes.subarray(0, 5).equals(Buffer.from('%PDF-'))) || (extension !== 'pdf' && (bytes.includes(0) || !validText))) {
+  if ((extension === 'pdf' && !bytes.subarray(0, 5).equals(Buffer.from('%PDF-'))) || (TEXT_EXTENSIONS.includes(extension || '') && (bytes.includes(0) || !validText))) {
     return NextResponse.json({ error: 'תוכן הקובץ אינו תואם לסוג שנבחר.' }, { status: 415 });
+  }
+  if (extension === 'zip' || extension === 'csv') {
+    let converted: Buffer | null;
+    try { converted = convertStructuredUpload(extension, bytes, file.name); } catch (error) {
+      if (!(error instanceof ZipError)) throw error;
+      converted = null;
+    }
+    if (!converted?.length) return NextResponse.json({ error: 'לא מצאנו בקובץ נתוני פרופיל מ־LinkedIn. העלו את קובץ ה־ZIP של ייצוא הנתונים (או את Positions.csv, Education.csv ו־Skills.csv מתוכו).' }, { status: 415 });
+    bytes = converted;
   }
   const id = randomUUID();
   const objectName = `users/${user.uid}/profile-sources/${id}`;

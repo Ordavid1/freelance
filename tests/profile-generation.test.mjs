@@ -8,6 +8,7 @@ import { isIP } from 'node:net';
 import ts from 'typescript';
 import { createHash } from 'node:crypto';
 import { NextResponse } from 'next/server.js';
+import { storedSourcesFirestore } from './helpers/stored-sources.mjs';
 
 function load(path, stubs = {}) {
   const module = { exports: {} };
@@ -63,7 +64,7 @@ test('profile route refuses with 402 and never calls the model once the plan all
       '@/lib/profile-generation': profile,
       'next/server': { NextResponse },
       '@/lib/auth/session': { isSameOrigin: () => true, getCurrentUser: async () => ({ uid: 'private-user' }) },
-      '@/lib/db/firestore': {}, '@/lib/db/storage': {},
+      '@/lib/db/firestore': storedSourcesFirestore('private-user', { github: 'Private professional source excerpt' }), '@/lib/db/storage': {},
       ...planStubs([], { blocked: true, state }),
       '@/lib/ai': { isVertexConfigured: () => true, safePublicUrl: () => true, generateWithVertex: async () => { modelCalls += 1; return valid; } },
     });
@@ -87,7 +88,7 @@ test('profile route correlates diagnostics without logging source text and rejec
       '@/lib/profile-generation': profile,
       'next/server': { NextResponse },
       '@/lib/auth/session': { isSameOrigin: () => true, getCurrentUser: async () => ({ uid: 'private-user' }) },
-      '@/lib/db/firestore': {}, '@/lib/db/storage': {},
+      '@/lib/db/firestore': storedSourcesFirestore('private-user', { github: 'Private professional source excerpt' }), '@/lib/db/storage': {},
       ...planStubs(released),
       __console: { info: value => logs.push(JSON.parse(value)) },
       '@/lib/ai': { isVertexConfigured: () => true, safePublicUrl: () => true, generateWithVertex: async (_prompt, options) => {

@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { storedSourcesFirestore } from './helpers/stored-sources.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { NextResponse } from 'next/server.js';
@@ -199,7 +200,7 @@ test('/api/ai/profile accepts xplace, rejects other providers and more than four
   const route = loadModule('src/app/api/ai/profile/route.ts', { stubs: {
     'next/server': { NextResponse }, 'node:crypto': { createHash, randomUUID: () => 'id' },
     '@/lib/auth/session': { isSameOrigin: () => true, getCurrentUser: async () => user },
-    '@/lib/db/firestore': {}, '@/lib/db/storage': {},
+    '@/lib/db/firestore': storedSourcesFirestore(user.uid, { github: 'text', linkedin: 'text', dribbble: 'text' }), '@/lib/db/storage': {},
     '@/lib/membership/access': { getMembershipAccess: async () => ({ state: 'trial' }) },
     '@/lib/membership/ai-quota': loadModule('src/lib/membership/ai-quota.ts'),
     '@/lib/membership/ai-usage': { reserveAiProfileUse: async () => ({ ok: true, quota: {}, reservation: { month: '2026-11' } }), releaseAiProfileUse: async () => {}, readAiProfileQuota: async () => ({}) },

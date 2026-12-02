@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { MAX_SOCIAL_SOURCES, profileResponseSchema, profileSystemInstruction, PROFILE_PROMPT_VERSION, SOCIAL_SOURCE_PROVIDERS, validateProfileDraft, type SocialSourceProvider } from '@/lib/profile-generation';
+import { MAX_SOCIAL_SOURCES, STORED_SOCIAL_PROVIDERS, profileResponseSchema, profileSystemInstruction, PROFILE_PROMPT_VERSION, SOCIAL_SOURCE_PROVIDERS, validateProfileDraft, type SocialSourceProvider } from '@/lib/profile-generation';
 import { NextResponse } from 'next/server';
 import { generateWithVertex, isVertexConfigured, safePublicUrl, type VertexDiagnostics } from '@/lib/ai';
 import { firestore } from '@/lib/db/firestore';
@@ -13,6 +13,12 @@ export const runtime = 'nodejs';
 export const maxDuration = 60;
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
+/** Names the pages the model could not open, so the member knows which source added nothing and what to do instead. */
+function unreadableUrlsWarning(urls: string[]) {
+  const hosts = [...new Set(urls.map((url) => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; } }).filter(Boolean))];
+  return `לא הצלחנו לקרוא את ${hosts.join(', ')}, ולכן המידע משם לא נכלל בטיוטה. אתרים שנטענים רק בדפדפן או חוסמים קריאה אוטומטית (כמו Behance) לא תמיד נקראים: אפשר לשמור את העמוד כ־PDF ולהעלות אותו.`;
+}
+
 const QUOTA_UNAVAILABLE = 'לא ניתן לבדוק את מכסת היצירות כרגע. נסו שוב.';
 
 // What the builder still offers this account: the button label and its disabled state come from here.
@@ -68,6 +74,23 @@ export const POST = route('ai.profile', { body: { type: 'form', maxBytes: 256 * 
   } catch {
     if (rawSocialSources !== '[]') return NextResponse.json({ error: 'נתוני הפרופיל החברתי לא תקינים. נסו לייבא אותם שוב.' }, { status: 400 });
   }
+  // Connected accounts are read from what the server stored at connect time, never from the browser's copy, so the
+  // model always sees the full, current import (the GitHub developer profile, the Dribbble shots) exactly as fetched.
+  const storedProviders = socialSources.filter((item) => (STORED_SOCIAL_PROVIDERS as readonly string[]).includes(item.provider)).map((item) => item.provider);
+  if (storedProviders.length) {
+    try {
+      const refs = storedProviders.map((provider) => firestore().collection('users').doc(user.uid).collection('profileSources').doc(provider));
+      const docs = await firestore().getAll(...refs);
+      const stored = new Map(docs.flatMap((doc, index) => {
+        const imported = doc.exists && doc.get('ownerUid') === user.uid ? doc.get('import') as { provider?: unknown; sourceText?: unknown } | undefined : undefined;
+        return imported?.provider === storedProviders[index] && typeof imported.sourceText === 'string' && imported.sourceText && imported.sourceText.length <= 14_000 ? [[storedProviders[index], imported.sourceText]] : [];
+      }));
+      // A provider disconnected in another tab simply drops out of this generation.
+      socialSources = socialSources.flatMap((item) => !storedProviders.includes(item.provider) ? [item] : stored.has(item.provider) ? [{ provider: item.provider, sourceText: stored.get(item.provider)! }] : []);
+    } catch {
+      return NextResponse.json({ error: 'לא הצלחנו לקרוא את החשבונות המחוברים. נסו שוב.' }, { status: 503 });
+    }
+  }
   if (rawUrls.length > 5 || rawUrls.some((url) => !safePublicUrl(url))) return NextResponse.json({ error: 'אפשר להוסיף עד 5 כתובות ציבוריות (HTTP או HTTPS).' }, { status: 400 });
   const filePart = fileParts[0];
   if (!filePart && !rawUrls.length && !socialSources.length) return NextResponse.json({ error: 'הוסיפו מסמך, חברו GitHub או LinkedIn, או הוסיפו כתובת אתר.' }, { status: 400 });
@@ -119,7 +142,8 @@ export const POST = route('ai.profile', { body: { type: 'form', maxBytes: 256 * 
     if (urls.length && unavailableUrls.length === urls.length && !fileParts.length && !socialSources.length) throw new Error('No requested URL was retrieved');
     draft.facts = draft.facts.filter(fact => !unavailableUrls.includes(fact.source));
     const response = { ...draft, demo: false, quota, sources: [...allowedSources], generationId: requestId,
-      warnings: unavailableUrls.length ? ['חלק מהקישורים לא נקראו בהצלחה. בדקו את הטיוטה והוסיפו מסמך אם חסר מידע.'] : [] };
+      unreadableUrls: unavailableUrls,
+      warnings: unavailableUrls.length ? [unreadableUrlsWarning(unavailableUrls)] : [] };
     log('success', response);
     return NextResponse.json(response, { headers: { 'Cache-Control': 'no-store', 'X-Profile-Generation-Id': requestId } });
   } catch {

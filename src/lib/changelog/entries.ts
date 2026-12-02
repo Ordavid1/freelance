@@ -33,6 +33,14 @@ export const CHANGELOG_KIND_LABELS: Record<ChangelogKind, string> = { new: 'חד
 
 export const CHANGELOG_ENTRIES: readonly ChangelogEntry[] = [
   {
+    id: 'deeper-profile-sources',
+    date: '2026-12-02',
+    kind: 'improved',
+    title: { he: 'טיוטת פרופיל עשירה יותר מ־GitHub, LinkedIn ו־Dribbble' },
+    body: { he: 'חיבור GitHub מנתח עכשיו את הפעילות הציבורית שלכם: שפות, תחומים, פרויקטים מובילים ותרומות לקוד פתוח, ומשלב אותם בכישורים ובתיאור. מ־LinkedIn אפשר להעלות את קובץ ייצוא הנתונים (ZIP או CSV) כדי לשלב ניסיון, השכלה וכישורים. גם ייבוא Dribbble כולל עכשיו יותר עבודות ופרויקטים.' },
+    link: '/profile/import',
+  },
+  {
     id: 'ai-assistants-mcp',
     date: '2026-11-28',
     kind: 'new',
