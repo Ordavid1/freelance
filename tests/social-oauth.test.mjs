@@ -26,7 +26,7 @@ test('the authorize URL carries the minimum scopes and the state', () => {
   assert.equal(github.searchParams.get('state'), 'abc');
   const linkedin = api.socialAuthorizeUrl('linkedin', api.socialConfig('linkedin'), 'abc');
   assert.equal(linkedin.searchParams.get('response_type'), 'code');
-  assert.equal(linkedin.searchParams.get('scope'), 'openid profile email');
+  assert.equal(linkedin.searchParams.get('scope'), 'openid profile');
 });
 
 test('the state is bound to the account, expires and cannot be replayed with a different value', () => {
@@ -62,6 +62,7 @@ test('imports keep only the profile fields and never the token', async (t) => {
   const li = await api.fetchSocialImport('linkedin', 'tok');
   assert.equal(li.profile.name, 'Dana Levi');
   assert.equal(li.url, 'https://www.linkedin.com/in/dana');
+  assert.equal(li.sourceText.includes('dana@example.com'), false, 'the email is not sent on to the AI step');
   assert.deepEqual(calls.map((call) => call.auth), ['Bearer tok', 'Bearer tok']);
 });
 

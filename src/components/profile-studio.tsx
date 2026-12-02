@@ -456,7 +456,7 @@ export function ProfileStudio({ userId }: { userId: string }) {
       </div>
       <small>GitHub ו־LinkedIn יתחברו בחלון מאובטח. אפשר להסיר את הייבוא בכל עת לפני יצירת הפרופיל.</small>
       <small className={styles.sourceHint}>GitHub מייבא שם, שם משתמש, תיאור, חברה, מיקום, אתר אישי וקישור לפרופיל. מאגרים וקוד אינם מיובאים.</small>
-      <small className={styles.sourceHint}>LinkedIn מייבא שם, קישור לפרופיל, כותרת מקצועית ואימייל אם הם נמסרים בהרשאות החשבון. ניסיון תעסוקתי וכישורים אינם מיובאים.</small>
+      <small className={styles.sourceHint}>LinkedIn מייבא שם, קישור לפרופיל, כותרת מקצועית אם הם נמסרים בהרשאות החשבון. ניסיון תעסוקתי וכישורים אינם מיובאים.</small>
       <small>Dribbble מייבא שם, שם משתמש, ביוגרפיה, מיקום, אתר וקישור לפרופיל, ועד 20 עבודות שפורסמו (כותרות, תיאורים, תגיות וקישורים). הסרת הייבוא אינה מבטלת הרשאה. <a href="https://dribbble.com/account/applications" target="_blank" rel="noreferrer">ניהול הרשאות ↗</a></small>
       <button type="button" className="generate-profile" disabled={busy || !hasSources || aiQuota?.remaining === 0} onClick={generate}>{busy ? 'יוצרים את הפרופיל…' : '✦ יצירת פרופיל בעזרת AI'}</button>
       {aiQuota && <small className="ai-quota" data-remaining={aiQuota.remaining}>{aiProfileQuotaLabel(aiQuota)}</small>}

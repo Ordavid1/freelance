@@ -24,9 +24,9 @@ type ProviderSpec = {
 };
 
 const SPECS: Record<SocialProvider, ProviderSpec> = {
-  // Minimum scopes: GitHub `read:user` (public profile fields); LinkedIn OpenID Connect `openid profile email`.
+  // Minimum scopes: GitHub `read:user` (public profile fields); LinkedIn OpenID Connect `openid profile`.
   github: { label: 'GitHub', envPrefix: 'GITHUB', authorizeUrl: 'https://github.com/login/oauth/authorize', tokenUrl: 'https://github.com/login/oauth/access_token', scope: 'read:user' },
-  linkedin: { label: 'LinkedIn', envPrefix: 'LINKEDIN', authorizeUrl: 'https://www.linkedin.com/oauth/v2/authorization', tokenUrl: 'https://www.linkedin.com/oauth/v2/accessToken', scope: 'openid profile email' },
+  linkedin: { label: 'LinkedIn', envPrefix: 'LINKEDIN', authorizeUrl: 'https://www.linkedin.com/oauth/v2/authorization', tokenUrl: 'https://www.linkedin.com/oauth/v2/accessToken', scope: 'openid profile' },
 };
 
 export function isSocialProvider(value: unknown): value is SocialProvider {
@@ -157,7 +157,6 @@ export async function fetchSocialImport(provider: SocialProvider, accessToken: s
     `LinkedIn profile: ${name}`,
     url && `Profile URL: ${url}`,
     headline && `Headline: ${headline}`,
-    safeText(info.email, 200) && `Email: ${safeText(info.email, 200)}`,
   ].filter(Boolean).join('\n').slice(0, 4000);
   return { provider, sourceText, profile: { name, headline: headline.slice(0, 140), bio: '', skills: [], portfolio: url, experience: '', education: '' }, url };
 }
