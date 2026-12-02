@@ -144,3 +144,76 @@ test('the provider passes unservedLinks to the panel and the layout computes the
   assert.match(layout, /unservedChangelogLinks\(\)/);
   assert.match(layout, /<ChangelogProvider unservedLinks=\{unservedLinks\}>/);
 });
+
+// Feature toast.
+const toastEntries = entries.filter((entry) => entry.toast);
+const addDays = (date, days) => new Date(new Date(`${date}T12:00:00Z`).getTime() + days * 86400000).toISOString().slice(0, 10);
+
+test('every feature toast is Hebrew, plain, within limits and tied to a linked entry', () => {
+  assert.ok(toastEntries.length >= 1, 'the first toast ships with deeper-profile-sources');
+  assert.ok(toastEntries.some((entry) => entry.id === 'deeper-profile-sources'));
+  const limits = [['title', changelog.CHANGELOG_TOAST_TITLE_MAX], ['body', changelog.CHANGELOG_TOAST_BODY_MAX], ['cta', changelog.CHANGELOG_TOAST_CTA_MAX]];
+  for (const entry of toastEntries) {
+    for (const [field, max] of limits) {
+      const text = entry.toast[field].he;
+      assert.match(text, HEBREW, `${entry.id} toast ${field} contains Hebrew letters`);
+      assert.ok(text.trim() === text && text.length > 0 && text.length <= max, `${entry.id} toast ${field} is trimmed and at most ${max} characters`);
+      assert.ok(!/[<>]/.test(text) && !/https?:\/\//.test(text), `${entry.id} toast ${field} is plain text`);
+      assert.doesNotMatch(text, /₪|\$|\d+\s*(?:ימי|יום|חודשי|ש"ח)|ניסיון חינם|דוגמ|AI/, `${entry.id} toast ${field} avoids changing numbers`);
+    }
+    assert.ok(entry.link && changelog.isInternalPath(entry.link), `${entry.id} has a link for the toast button`);
+    assert.ok(changelog.isIsoDate(entry.toast.until), `${entry.id} toast until is an ISO date`);
+    assert.ok(entry.toast.until >= entry.date, `${entry.id} toast does not end before the entry`);
+    assert.ok(entry.toast.until <= addDays(entry.date, changelog.CHANGELOG_TOAST_MAX_DAYS), `${entry.id} toast lasts at most ${changelog.CHANGELOG_TOAST_MAX_DAYS} days`);
+  }
+});
+
+test('activeToastEntry picks the newest eligible entry and honours every filter', () => {
+  const toast = { title: { he: 'כותרת' }, body: { he: 'גוף' }, cta: { he: 'לכפתור' }, until: '2026-12-31' };
+  const sample = [
+    { id: 'c', date: '2026-12-10', kind: 'new', title: { he: 'ג' }, body: { he: 'ג' }, link: '/c', toast: { ...toast, until: '2026-12-20' } },
+    { id: 'b', date: '2026-12-05', kind: 'new', title: { he: 'ב' }, body: { he: 'ב' }, link: '/b', toast },
+    { id: 'plain', date: '2026-12-04', kind: 'new', title: { he: 'פ' }, body: { he: 'פ' }, link: '/p' },
+    { id: 'a', date: '2026-12-01', kind: 'new', title: { he: 'א' }, body: { he: 'א' }, link: '/a', toast },
+  ];
+  const pick = (today, dismissed = [], unserved = []) => changelog.activeToastEntry(sample, today, dismissed, unserved)?.id ?? null;
+  assert.equal(pick('2026-12-12'), 'c', 'newest wins');
+  assert.equal(pick('2026-12-12', ['c']), 'b', 'dismissed is skipped');
+  assert.equal(pick('2026-12-12', [], ['/c']), 'b', 'unserved link is skipped');
+  assert.equal(pick('2026-12-12', ['c', 'b']), 'a');
+  assert.equal(pick('2026-12-08'), 'b', 'before the date it is not eligible');
+  assert.equal(pick('2026-12-20'), 'c', 'until is inclusive');
+  assert.equal(pick('2026-12-21'), 'b', 'after until it is skipped');
+  assert.equal(pick('2026-11-30'), null, 'before every date');
+  assert.equal(pick('2027-01-01'), null, 'after every until');
+  assert.equal(pick('2026-12-12', ['a', 'b', 'c']), null);
+  assert.equal(changelog.activeToastEntry([], '2026-12-12', [], []), null);
+  assert.equal(changelog.activeToastEntry([{ ...sample[0], link: undefined }], '2026-12-12', [], []), null, 'no link, no toast');
+});
+
+test('the dismissed list is parsed defensively and capped', () => {
+  assert.equal(changelog.CHANGELOG_TOAST_DISMISSED_KEY, 'fz-feature-toast-dismissed');
+  for (const bad of [null, undefined, '', 'not json', '{"a":1}', '"x"', '5']) assert.deepEqual(plain(changelog.parseDismissedToastIds(bad)), [], String(bad));
+  assert.deepEqual(plain(changelog.parseDismissedToastIds('["a",1,null,"b"]')), ['a', 'b']);
+  assert.deepEqual(plain(changelog.withDismissedToastId(['a', 'b'], 'a')), ['b', 'a'], 'no duplicates');
+  const many = Array.from({ length: 30 }, (_, index) => `id-${index}`);
+  const capped = changelog.withDismissedToastId(many, 'new');
+  assert.equal(capped.length, 20);
+  assert.equal(capped[19], 'new');
+  assert.equal(changelog.parseDismissedToastIds(JSON.stringify(many)).length, 20);
+});
+
+test('the feature toast component keeps its contract', () => {
+  const component = read('../src/components/feature-toast.tsx');
+  assert.match(component, /role="status"/);
+  assert.match(component, /aria-live="polite"/);
+  assert.match(component, /CHANGELOG_TOAST_DISMISSED_KEY/);
+  assert.match(component, /aria-label="סגירת ההודעה"/);
+  assert.match(component, /key === 'Escape'/);
+  for (const event of ['shown', 'clicked', 'more', 'dismissed']) assert.ok(component.includes(`feature_toast_${event}`), `tracks ${event}`);
+  const storageCalls = component.match(/localStorage\./g) ?? [];
+  const guarded = component.match(/try \{[^\n]*localStorage\.[^\n]*\} catch/g) ?? [];
+  assert.ok(storageCalls.length > 0 && guarded.length === storageCalls.length, 'every localStorage access sits inside try/catch');
+  assert.match(read('../src/components/feature-toast.module.css'), /prefers-reduced-motion: reduce/);
+  assert.match(read('../src/components/changelog.tsx'), /<FeatureToast panelOpen=\{open\}/, 'the provider renders the toast');
+});

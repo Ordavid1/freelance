@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import dynamic from 'next/dynamic';
 import { CHANGELOG_SEEN_KEY, hasUnseenEntries, latestEntryId } from '@/lib/changelog/entries';
+import { FeatureToast } from './feature-toast';
 import styles from './changelog.module.css';
 
 // The panel (entries, Intl formatting, dialog logic) loads on the first open, like the support chat.
@@ -56,6 +57,7 @@ export function ChangelogProvider({ children, unservedLinks = [] }: { children: 
   const unseen = seen !== undefined && hasUnseenEntries(seen);
   return <ChangelogContext.Provider value={{ open, unseen, toggle }}>
     {children}
+    <FeatureToast panelOpen={open} unservedLinks={unservedLinks} onMore={() => toggle(null)} />
     {activated && <ChangelogPanel open={open} onClose={close} unservedLinks={unservedLinks} />}
   </ChangelogContext.Provider>;
 }
