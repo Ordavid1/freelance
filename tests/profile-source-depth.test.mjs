@@ -1,10 +1,8 @@
 // Depth of the profile sources that feed AI profile generation: the GitHub developer profile, the LinkedIn data
-// export, the bounded ZIP reader, and the generation route reading connected accounts from storage.
+// export CSVs, and the generation route reading connected accounts from storage.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { deflateRawSync } from 'node:zlib';
-import * as zlib from 'node:zlib';
 import { NextResponse } from 'next/server.js';
 import { loadModule } from './helpers/load-ts.mjs';
 import { storedSourcesFirestore } from './helpers/stored-sources.mjs';
@@ -12,7 +10,6 @@ import { storedSourcesFirestore } from './helpers/stored-sources.mjs';
 const NOW = Date.parse('2026-12-02T12:00:00Z');
 const github = () => loadModule('src/lib/integrations/github-profile.ts', { stubs: { 'server-only': {} } });
 const linkedin = () => loadModule('src/lib/imports/linkedin/export.ts');
-const zip = () => loadModule('src/lib/imports/zip.ts', { stubs: { 'server-only': {}, 'node:zlib': zlib } });
 
 const repo = (name, extra = {}) => ({ name, full_name: `octo/${name}`, owner: { login: 'octo' }, description: `${name} description`, language: 'TypeScript', topics: ['cli'], stargazers_count: 0, forks_count: 0, fork: false, archived: false, pushed_at: '2026-11-20T00:00:00Z', created_at: '2020-01-01T00:00:00Z', homepage: '', visibility: 'public', ...extra });
 
@@ -111,36 +108,6 @@ test('LinkedIn export: allow-listed columns only, quoted CSV, headers recognise 
   assert.match(built.text, /Skills:\nGo, PostgreSQL/);
   for (const secret of ['1 Secret St', 'Jan 1 1990', '99999', 'dana.private', 'private message text']) assert.equal(built.text.includes(secret), false, secret);
   assert.equal(api.buildLinkedInExportText([{ name: 'random.csv', text: 'Name,Email\nA,a@b.c\n' }]), null, 'a generic Name column is not mistaken for skills');
-  assert.equal(api.isLinkedInExportEntry('Basic_LinkedInDataExport/Positions.csv'), true);
-  assert.equal(api.isLinkedInExportEntry('messages.csv'), false);
-});
-
-function makeZip(files) {
-  const locals = []; const centrals = []; let offset = 0;
-  for (const [name, text, store] of files) {
-    const data = Buffer.from(text); const body = store ? data : deflateRawSync(data); const nameBytes = Buffer.from(name);
-    const local = Buffer.alloc(30); local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(store ? 0 : 8, 8); local.writeUInt32LE(body.length, 18); local.writeUInt32LE(data.length, 22); local.writeUInt16LE(nameBytes.length, 26);
-    const central = Buffer.alloc(46); central.writeUInt32LE(0x02014b50, 0); central.writeUInt16LE(store ? 0 : 8, 10); central.writeUInt32LE(body.length, 20); central.writeUInt32LE(data.length, 24); central.writeUInt16LE(nameBytes.length, 28); central.writeUInt32LE(offset, 42);
-    locals.push(local, nameBytes, body); centrals.push(central, nameBytes); offset += 30 + nameBytes.length + body.length;
-  }
-  const dir = Buffer.concat(centrals); const end = Buffer.alloc(22);
-  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(files.length, 8); end.writeUInt16LE(files.length, 10); end.writeUInt32LE(dir.length, 12); end.writeUInt32LE(offset, 16);
-  return Buffer.concat([...locals, dir, end]);
-}
-
-test('ZIP reader extracts only selected entries (stored and deflated) and refuses bombs and malformed archives', () => {
-  const api = zip();
-  const archive = makeZip([['Export/Positions.csv', POSITIONS], ['Export/Skills.csv', SKILLS, true], ['Export/messages.csv', MESSAGES]]);
-  assert.equal(api.isZip(archive), true);
-  const entries = api.readZipEntries(archive, linkedin().isLinkedInExportEntry);
-  assert.deepEqual(JSON.parse(JSON.stringify([...entries.keys()])), ['Export/Positions.csv', 'Export/Skills.csv']);
-  assert.equal(entries.get('Export/Skills.csv').toString(), SKILLS);
-  const bomb = makeZip([['Positions.csv', 'a'.repeat(5 * 1024 * 1024)]]);
-  assert.throws(() => api.readZipEntries(bomb, () => true), /too large/);
-  // A directory that lies about the uncompressed size cannot inflate past the cap.
-  const lying = Buffer.from(bomb); lying.writeUInt32LE(100, lying.length - 22 - 46 - 'Positions.csv'.length + 24);
-  assert.throws(() => api.readZipEntries(lying, () => true), /decompressed|mismatch/);
-  assert.throws(() => api.readZipEntries(Buffer.from('not a zip at all, definitely not'), () => true), /Not a ZIP/);
 });
 
 test('generation reads connected accounts from storage: the browser copy is ignored and a disconnected one drops out', async () => {
@@ -176,9 +143,9 @@ test('generation reads connected accounts from storage: the browser copy is igno
   assert.equal(body.bio, 'Builds tools. Contact', 'a link no source contains is removed from the draft');
 });
 
-test('upload refuses CSVs that are not allow-listed LinkedIn profile files, so private export files are never stored', async () => {
+test('upload refuses archives and CSVs that are not allow-listed LinkedIn profile files, so private export files are never stored', async () => {
   const route = loadModule('src/app/api/uploads/profile-source/route.ts', { stubs: {
-    'next/server': { NextResponse }, 'node:crypto': { createHash, randomUUID: () => 'id' }, 'node:zlib': zlib,
+    'next/server': { NextResponse }, 'node:crypto': { createHash, randomUUID: () => 'id' },
     'firebase-admin/firestore': { FieldValue: { serverTimestamp: () => 1 } },
     '@/lib/auth/session': { isSameOrigin: () => true, getCurrentUser: async () => ({ uid: 'u1' }) },
     '@/lib/db/firestore': { firestore() { throw new Error('a refused upload must not reach the database'); } },
@@ -186,7 +153,7 @@ test('upload refuses CSVs that are not allow-listed LinkedIn profile files, so p
     '@/lib/security/rate-limit': { enforceActionLimit: async () => null, enforceGlobalBudget: async () => null },
     '@/lib/security/marketplace-policy': { accountWriteDenied: async () => null },
   }, globals: { File, Buffer, TextDecoder } });
-  for (const [name, text] of [['messages.csv', MESSAGES], ['Connections.csv', 'First Name,Last Name,Email Address\nAvi,Cohen,avi@example.com\n'], ['budget.csv', 'Item,Cost\nA,1\n']]) {
+  for (const [name, text] of [['LinkedInDataExport.zip', 'PK\u0003\u0004archive'], ['messages.csv', MESSAGES], ['Connections.csv', 'First Name,Last Name,Email Address\nAvi,Cohen,avi@example.com\n'], ['budget.csv', 'Item,Cost\nA,1\n']]) {
     const form = new FormData();
     form.set('file', new File([text], name, { type: 'text/csv' }));
     const response = await route.POST(new Request('https://example.test/api/uploads/profile-source', { method: 'POST', body: form }));

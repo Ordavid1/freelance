@@ -1,6 +1,6 @@
 // LinkedIn data export ("Settings → Data privacy → Get a copy of your data") to labelled profile source text.
-// The member downloads the archive from LinkedIn and uploads it (or single CSVs from it). Only allow-listed files
-// and columns are read: private fields that the archive also holds (address, birth date, phone, e-mail, messages,
+// The member uploads CSVs from the export; archives are not accepted. Only allow-listed files
+// and columns are read: private fields that the export also holds (address, birth date, phone, e-mail, messages,
 // connections, recommendations written by other people, ads data) are never parsed. Pure and isomorphic.
 import { fitSections, SOURCE_TEXT_MAX, type SourceSection } from '@/lib/imports/source-text';
 
@@ -57,12 +57,6 @@ const KINDS: Record<Kind, { file: string; required: string[]; columns: string[];
   publications: { file: 'publications.csv', required: ['name', 'publisher'], columns: ['name', 'publisher', 'published on', 'description'] },
   volunteering: { file: 'volunteering.csv', required: ['company name', 'role'], columns: ['company name', 'role', 'cause', 'started on', 'finished on', 'description'] },
 };
-
-/** Archive paths that may hold profile data; everything else in the export (messages, connections, ads) is never extracted. */
-export function isLinkedInExportEntry(path: string): boolean {
-  const base = path.split('/').pop()?.toLowerCase() || '';
-  return Object.values(KINDS).some((kind) => kind.file === base);
-}
 
 export type LinkedInRecord = Record<string, string>;
 export type LinkedInExport = Partial<Record<Kind, LinkedInRecord[]>>;

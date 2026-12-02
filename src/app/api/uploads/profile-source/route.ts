@@ -3,8 +3,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { NextResponse } from 'next/server';
 import { firestore } from '@/lib/db/firestore';
 import { userUploadsBucket } from '@/lib/db/storage';
-import { buildLinkedInExportText, isLinkedInExportEntry } from '@/lib/imports/linkedin/export';
-import { isZip, readZipEntries, ZipError } from '@/lib/imports/zip';
+import { buildLinkedInExportText } from '@/lib/imports/linkedin/export';
 import { route } from '@/lib/security/policy';
 
 export const runtime = 'nodejs';
@@ -31,19 +30,11 @@ export const GET = route('upload.list', {}, async ({ user }) => {
 const TEXT_EXTENSIONS = ['txt', 'md', 'csv'];
 
 /**
- * A LinkedIn data export (the ZIP, or CSVs from it) is reduced at upload time to the allow-listed profile fields,
- * stored as plain text like any other source, so the private rest of the archive is never kept.
- * Returns null when the ZIP or CSV holds no allow-listed LinkedIn profile data; the upload is then refused.
+ * A CSV from the LinkedIn data export is reduced at upload time to the allow-listed profile fields and stored as plain
+ * text like any other source. Any other CSV (messages, connections, contact details, unrelated spreadsheets) returns
+ * null and the upload is refused, so it is never stored raw or sent to the model. Archives are not accepted.
  */
-function convertStructuredUpload(extension: string, bytes: Buffer, name: string): Buffer | null {
-  if (extension === 'zip') {
-    if (!isZip(bytes)) return null;
-    const entries = readZipEntries(bytes, isLinkedInExportEntry);
-    const built = buildLinkedInExportText([...entries].map(([path, content]) => ({ name: path, text: content.toString('utf8') })));
-    return built ? Buffer.from(built.text, 'utf8') : null;
-  }
-  // CSV is accepted only as a LinkedIn profile file: an export CSV outside the allow-list (messages, connections, contact
-  // details) or any other spreadsheet is refused rather than stored raw and sent to the model.
+function convertLinkedInCsv(bytes: Buffer, name: string): Buffer | null {
   const built = buildLinkedInExportText([{ name, text: bytes.toString('utf8') }]);
   return built ? Buffer.from(built.text, 'utf8') : null;
 }
@@ -56,7 +47,7 @@ export const POST = route('upload.create', { body: { type: 'form', maxBytes: MAX
   const file = form?.get('file');
   if (!(file instanceof File) || !file.size || file.size > MAX_BYTES) return NextResponse.json({ error: 'אפשר להעלות מסמך אחד עד 8MB.' }, { status: 400 });
   const extension = safeName(file.name).toLowerCase().split('.').pop();
-  if (!['pdf', 'zip', ...TEXT_EXTENSIONS].includes(extension || '')) return NextResponse.json({ error: 'אפשר להעלות PDF, TXT, Markdown, או קובץ ZIP/CSV של ייצוא הנתונים מ־LinkedIn.' }, { status: 415 });
+  if (!['pdf', ...TEXT_EXTENSIONS].includes(extension || '')) return NextResponse.json({ error: 'אפשר להעלות PDF, TXT, Markdown או קובץ CSV מייצוא הנתונים של LinkedIn.' }, { status: 415 });
   let bytes: Buffer = Buffer.from(await file.arrayBuffer());
   let validText = true;
   if (TEXT_EXTENSIONS.includes(extension || '')) {
@@ -65,13 +56,9 @@ export const POST = route('upload.create', { body: { type: 'form', maxBytes: MAX
   if ((extension === 'pdf' && !bytes.subarray(0, 5).equals(Buffer.from('%PDF-'))) || (TEXT_EXTENSIONS.includes(extension || '') && (bytes.includes(0) || !validText))) {
     return NextResponse.json({ error: 'תוכן הקובץ אינו תואם לסוג שנבחר.' }, { status: 415 });
   }
-  if (extension === 'zip' || extension === 'csv') {
-    let converted: Buffer | null;
-    try { converted = convertStructuredUpload(extension, bytes, file.name); } catch (error) {
-      if (!(error instanceof ZipError)) throw error;
-      converted = null;
-    }
-    if (!converted?.length) return NextResponse.json({ error: 'לא מצאנו בקובץ נתוני פרופיל מ־LinkedIn. העלו את קובץ ה־ZIP של ייצוא הנתונים (או את Positions.csv, Education.csv ו־Skills.csv מתוכו).' }, { status: 415 });
+  if (extension === 'csv') {
+    const converted = convertLinkedInCsv(bytes, file.name);
+    if (!converted?.length) return NextResponse.json({ error: 'קובץ ה־CSV אינו מקובצי הפרופיל של LinkedIn. הדרך הפשוטה: בפרופיל ב־LinkedIn לחצו על "עוד" ← "שמירה כ־PDF" והעלו את ה־PDF.' }, { status: 415 });
     bytes = converted;
   }
   const id = randomUUID();
