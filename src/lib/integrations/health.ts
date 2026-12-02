@@ -10,8 +10,9 @@ export type IntegrationCheck = { id: string; ok: boolean; missing: string[] };
 const present = (name: string) => Boolean(process.env[name]?.trim());
 
 /** Required env names for a group; `when` skips a group that this deployment has switched off on purpose. */
+// VERTEX_MODEL_ID is an optional override (the AI client has a default), so it is not required here.
 const GROUPS: { id: string; required: string[]; when?: () => boolean }[] = [
-  { id: 'vertex_ai', required: ['GOOGLE_CLOUD_PROJECT', 'VERTEX_MODEL_ID'] },
+  { id: 'vertex_ai', required: ['GOOGLE_CLOUD_PROJECT'] },
   { id: 'firebase_web', required: ['FIREBASE_WEB_API_KEY', 'FIREBASE_AUTH_DOMAIN', 'FIREBASE_WEB_APP_ID'] },
   { id: 'resend', required: ['RESEND_API_KEY'] },
   { id: 'cardcom', required: ['CARDCOM_TERMINAL_NUMBER', 'CARDCOM_API_NAME', 'CARDCOM_API_PASSWORD'], when: () => process.env.BILLING_ENABLED === 'true' },

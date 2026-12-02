@@ -103,7 +103,7 @@ export async function exchangeSocialCode(provider: SocialProvider, code: string)
     body,
     cache: 'no-store',
     signal: AbortSignal.timeout(12_000),
-  });
+  }).catch((error: unknown) => { throw new IntegrationError(`${SPECS[provider].label} token request did not complete (${error instanceof Error ? error.name : 'error'})`, 'token_exchange'); });
   if (!response.ok) throw new IntegrationError(`${SPECS[provider].label} token exchange failed (${response.status})`, 'token_exchange', response.status);
   // GitHub answers 200 with an `error` field for a bad or reused code.
   const result = await response.json().catch(() => null) as { access_token?: unknown; error?: unknown } | null;
@@ -133,7 +133,7 @@ async function providerGet(url: string, accessToken: string, headers: Record<str
     headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json', 'User-Agent': 'freelance-place', ...headers },
     cache: 'no-store',
     signal: AbortSignal.timeout(12_000),
-  });
+  }).catch((error: unknown) => { throw new IntegrationError(`Profile request did not complete (${error instanceof Error ? error.name : 'error'})`, 'profile_fetch'); });
   if (!response.ok) throw new IntegrationError(`Profile request failed (${response.status})`, 'profile_fetch', response.status);
   const data = await response.json().catch(() => null);
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw new IntegrationError('Profile response is invalid', 'profile_response', response.status);

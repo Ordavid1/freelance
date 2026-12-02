@@ -34,7 +34,7 @@ test('health check names what is missing and never the values', () => {
   const byId = Object.fromEntries(checks.map((c) => [c.id, c]));
   assert.equal(byId.github.ok, true);
   assert.equal(byId.linkedin.ok, false);
-  assert.equal(byId.vertex_ai.missing.join(), 'GOOGLE_CLOUD_PROJECT,VERTEX_MODEL_ID');
+  assert.equal(byId.vertex_ai.missing.join(), 'GOOGLE_CLOUD_PROJECT');
   assert.equal(byId.cardcom, undefined, 'billing switched off: not checked');
   assert.ok(!JSON.stringify(checks).includes('sekret'));
 });

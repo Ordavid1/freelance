@@ -346,6 +346,7 @@ export function ProfileStudio({ userId }: { userId: string }) {
 
   async function generate() {
     trackEvent('profile_generation_started');
+    let answered = false;
     setBusy(true);
     setNotice('');
     try {
@@ -359,6 +360,7 @@ export function ProfileStudio({ userId }: { userId: string }) {
       if (dribbbleSource) importedSources.push({ provider: 'dribbble', sourceText: dribbbleSource.sourceText });
       form.set('socialSources', JSON.stringify(importedSources));
       const response = await fetch('/api/ai/profile', { method: 'POST', headers: await humanCheckHeaders('ai_profile'), body: form });
+      answered = true;
       const data = await response.json();
       if (data.quota) setAiQuota(data.quota);
       if (!response.ok) {
@@ -370,7 +372,8 @@ export function ProfileStudio({ userId }: { userId: string }) {
       setProfile({ ...blank, ...data, website: links.Website || '', portfolio: links.Website || '' });
       setNotice(data.demo ? 'המידע מוכן, אבל Vertex AI עדיין לא הוגדר ליצירת טיוטה.' : ['הטיוטה מוכנה לבדיקה. השלימו או תקנו כל פרט לפני שמירה.', ...(Array.isArray(data.warnings) ? data.warnings : [])].join(' '));
     } catch (error) {
-      if (!(error instanceof Error && error.message)) trackEvent('profile_generation_failed', { status: 0 });
+      // No HTTP answer at all (offline, timeout, blocked request); an answered failure was already counted above.
+      if (!answered) trackEvent('profile_generation_failed', { status: 0 });
       setNotice(error instanceof Error ? error.message : 'היצירה נכשלה.');
     } finally {
       setBusy(false);
