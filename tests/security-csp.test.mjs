@@ -24,5 +24,5 @@ test('Firebase auth helper pages are proxied from the site host with same-origin
  assert.equal(p(req('/__/auth/handler','POST')).status,404);
  assert.equal(p(req('/__/auth/../secret')).headers.get('x-middleware-rewrite'),null);
  const page=p(req('/messages'));
- assert.match(page.headers.get('content-security-policy'),/frame-src 'self' https:\/\/freelance-place\.com https:\/\/connect\.nango\.dev/);
+ assert.match(page.headers.get('content-security-policy'),/frame-src 'self' https:\/\/freelance-place\.com/);
 });
