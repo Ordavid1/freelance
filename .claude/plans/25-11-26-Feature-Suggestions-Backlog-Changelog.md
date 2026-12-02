@@ -201,6 +201,14 @@ The artifact shows: quick wins first, columns for size, demand, members asking, 
 5. **Merge.** When clean, Claude merges to `main`. If it is not clean after three fix rounds, or a finding is a security issue that needs a decision, Claude stops and reports to Or instead of merging.
 6. **Verify and close.** Claude watches the deploy workflow, checks the feature live, marks the item `shipped`, links the PR and changelog entry, sends the notify-me emails, updates the plan file and the artifact, deletes the work branch and reports once.
 
+**feature-dev agents (Or, 02-12-26).** The `feature-dev` plugin's agents run inside steps 1, 2 and 4, with coding sub-agents on Sonnet. The interactive `/feature-dev` command is not used, because it asks Or questions and for approvals mid-build, and Or's one approval stays the only one.
+
+| Item size | code-explorer (step 1) | code-architect (step 1) | code-reviewer (before step 3) |
+| --- | --- | --- | --- |
+| S | no | no | no |
+| M, L | when the item touches code not yet mapped | no | yes; real findings are fixed before the PR opens |
+| XL | yes | yes, to compare two designs | yes |
+
 If the deploy fails or the live check fails, Claude reports at once with the rollback command (`gcloud run services update-traffic` to the previous revision) and does not roll back production without Or.
 
 ## 7. Part C: changelog for users
