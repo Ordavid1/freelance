@@ -10,6 +10,7 @@ const baseStubs = {
     '@/lib/security/marketplace-policy': { accountWriteDenied: async () => null, assertContactAllowed: async () => {}, ContactUnavailable: class extends Error {} },
   'next/server': { NextResponse },
   'node:crypto': { createHash, randomUUID },
+  'node:zlib': {},
   'firebase-admin/firestore': { FieldValue: { serverTimestamp: () => 1 } },
   '@/lib/auth/session': { getCurrentUser: async () => user, isSameOrigin: () => true },
   '@/lib/db/firestore': { firestore() { throw new Error('Unexpected database access'); } },

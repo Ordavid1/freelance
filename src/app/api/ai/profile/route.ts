@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { MAX_SOCIAL_SOURCES, profileResponseSchema, profileSystemInstruction, PROFILE_PROMPT_VERSION, SOCIAL_SOURCE_PROVIDERS, validateProfileDraft, type SocialSourceProvider } from '@/lib/profile-generation';
+import { buildSourcePrompt, groundDraftLinks, groundingIndex, MAX_SOCIAL_SOURCES, STORED_SOCIAL_PROVIDERS, profileResponseSchema, profileSystemInstruction, PROFILE_PROMPT_VERSION, SOCIAL_SOURCE_PROVIDERS, validateProfileDraft, type SocialSourceProvider } from '@/lib/profile-generation';
 import { NextResponse } from 'next/server';
 import { generateWithVertex, isVertexConfigured, safePublicUrl, type VertexDiagnostics } from '@/lib/ai';
 import { firestore } from '@/lib/db/firestore';
@@ -13,6 +13,12 @@ export const runtime = 'nodejs';
 export const maxDuration = 60;
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
+/** Names the pages the model could not open, so the member knows which source added nothing and what to do instead. */
+function unreadableUrlsWarning(urls: string[]) {
+  const hosts = [...new Set(urls.map((url) => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; } }).filter(Boolean))];
+  return `לא הצלחנו לקרוא את ${hosts.join(', ')}, ולכן המידע משם לא נכלל בטיוטה. אתרים שנטענים רק בדפדפן או חוסמים קריאה אוטומטית (כמו Behance) לא תמיד נקראים: אפשר לשמור את העמוד כ־PDF ולהעלות אותו.`;
+}
+
 const QUOTA_UNAVAILABLE = 'לא ניתן לבדוק את מכסת היצירות כרגע. נסו שוב.';
 
 // What the builder still offers this account: the button label and its disabled state come from here.
@@ -68,6 +74,23 @@ export const POST = route('ai.profile', { body: { type: 'form', maxBytes: 256 * 
   } catch {
     if (rawSocialSources !== '[]') return NextResponse.json({ error: 'נתוני הפרופיל החברתי לא תקינים. נסו לייבא אותם שוב.' }, { status: 400 });
   }
+  // Connected accounts are read from what the server stored at connect time, never from the browser's copy, so the
+  // model always sees the full, current import (the GitHub developer profile, the Dribbble shots) exactly as fetched.
+  const storedProviders = socialSources.filter((item) => (STORED_SOCIAL_PROVIDERS as readonly string[]).includes(item.provider)).map((item) => item.provider);
+  if (storedProviders.length) {
+    try {
+      const refs = storedProviders.map((provider) => firestore().collection('users').doc(user.uid).collection('profileSources').doc(provider));
+      const docs = await firestore().getAll(...refs);
+      const stored = new Map(docs.flatMap((doc, index) => {
+        const imported = doc.exists && doc.get('ownerUid') === user.uid ? doc.get('import') as { provider?: unknown; sourceText?: unknown } | undefined : undefined;
+        return imported?.provider === storedProviders[index] && typeof imported.sourceText === 'string' && imported.sourceText && imported.sourceText.length <= 14_000 ? [[storedProviders[index], imported.sourceText]] : [];
+      }));
+      // A provider disconnected in another tab simply drops out of this generation.
+      socialSources = socialSources.flatMap((item) => !storedProviders.includes(item.provider) ? [item] : stored.has(item.provider) ? [{ provider: item.provider, sourceText: stored.get(item.provider)! }] : []);
+    } catch {
+      return NextResponse.json({ error: 'לא הצלחנו לקרוא את החשבונות המחוברים. נסו שוב.' }, { status: 503 });
+    }
+  }
   if (rawUrls.length > 5 || rawUrls.some((url) => !safePublicUrl(url))) return NextResponse.json({ error: 'אפשר להוסיף עד 5 כתובות ציבוריות (HTTP או HTTPS).' }, { status: 400 });
   const filePart = fileParts[0];
   if (!filePart && !rawUrls.length && !socialSources.length) return NextResponse.json({ error: 'הוסיפו מסמך, חברו GitHub או LinkedIn, או הוסיפו כתובת אתר.' }, { status: 400 });
@@ -99,27 +122,40 @@ export const POST = route('ai.profile', { body: { type: 'form', maxBytes: 256 * 
   const startedAt = Date.now();
   const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
   let diagnostics: VertexDiagnostics | undefined;
+  let linkGuard: 'skipped_pdf' | { removed: number } | undefined;
   const log = (status: string, output?: unknown) => console.info(JSON.stringify({
     severity: status === 'success' ? 'INFO' : 'WARNING', 'logging.googleapis.com/trace': trace,
     event: 'profile_generation', requestId, status, promptVersion: PROFILE_PROMPT_VERSION,
     model: process.env.VERTEX_MODEL_ID || 'gemini-3.8-flash', durationMs: Date.now() - startedAt,
     input: { documents: sourceIds.length, attachmentBytes: fileParts.map(file => Buffer.byteLength(file.data, 'base64')), urls: urls.length, socialProviders: socialSources.map(s => s.provider), sha256: hash({ sourceManifest, files: fileParts }) },
-    outputSha256: output ? hash(output) : undefined,
+    outputSha256: output ? hash(output) : undefined, linkGuard,
     vertex: diagnostics ? { ...diagnostics, urls: diagnostics.urls.map(item => ({ urlSha256: hash(item.url), status: item.status })) } : undefined,
   }));
   try {
-    const result = await generateWithVertex(`Source manifest (attachment numbers match the attached files in order):\n${JSON.stringify(sourceManifest)}\nExtract supported professional facts and synthesize the profile according to the system instructions. Cite each fact with a source id from this manifest.`, {
+    // A fresh random value per request (hashed to a fixed alphanumeric shape), so a source cannot predict its markers.
+    const boundaryToken = createHash('sha256').update(`${randomUUID()}:${requestId}`).digest('hex').slice(0, 32);
+    const result = await generateWithVertex(buildSourcePrompt(sourceManifest, boundaryToken), {
       files: fileParts, urls, systemInstruction: profileSystemInstruction,
       responseJsonSchema: profileResponseSchema([...allowedSources]), maxOutputTokens: 16384,
       onDiagnostics: value => { diagnostics = value; },
     });
-    const draft = validateProfileDraft(result, allowedSources);
+    const validated = validateProfileDraft(result, allowedSources);
+    // Links and e-mail addresses must come from a readable source. A PDF's text is only visible to the model, so its
+    // links cannot be checked here; with a PDF attached the check is skipped rather than stripping the member's own links.
+    const hasPdf = fileParts.some((file) => file.mimeType === 'application/pdf');
+    const grounded = hasPdf ? { draft: validated, removed: 0 } : groundDraftLinks(validated, groundingIndex([
+      ...socialSources.map((item) => item.sourceText), ...urls,
+      ...fileParts.filter((file) => file.mimeType === 'text/plain').map((file) => Buffer.from(file.data, 'base64').toString('utf8')),
+    ]));
+    linkGuard = hasPdf ? 'skipped_pdf' : { removed: grounded.removed };
+    const draft = grounded.draft;
     const retrieved = new Set((diagnostics?.urls || []).filter(item => item.status === 'URL_RETRIEVAL_STATUS_SUCCESS').map(item => { try { const url = new URL(item.url); url.hash = ''; return url.href; } catch { return ''; } }));
     const unavailableUrls = urls.filter(url => !retrieved.has(url));
     if (urls.length && unavailableUrls.length === urls.length && !fileParts.length && !socialSources.length) throw new Error('No requested URL was retrieved');
     draft.facts = draft.facts.filter(fact => !unavailableUrls.includes(fact.source));
     const response = { ...draft, demo: false, quota, sources: [...allowedSources], generationId: requestId,
-      warnings: unavailableUrls.length ? ['חלק מהקישורים לא נקראו בהצלחה. בדקו את הטיוטה והוסיפו מסמך אם חסר מידע.'] : [] };
+      unreadableUrls: unavailableUrls,
+      warnings: unavailableUrls.length ? [unreadableUrlsWarning(unavailableUrls)] : [] };
     log('success', response);
     return NextResponse.json(response, { headers: { 'Cache-Control': 'no-store', 'X-Profile-Generation-Id': requestId } });
   } catch {

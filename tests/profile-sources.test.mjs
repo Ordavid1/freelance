@@ -28,6 +28,7 @@ function sourceRoute() {
     '@/lib/auth/session': session,
     '@/lib/db/firestore': { firestore: () => ({ collection: () => ({ doc: () => ({ collection: () => query }) }) }) },
     '@/lib/db/storage': {},
+    '@/lib/imports/linkedin/export': {}, '@/lib/imports/zip': {},
     '@/lib/security/policy': loadPolicy({ '@/lib/auth/session': session }),
   };
   const code = ts.transpileModule(readFileSync(new URL('../src/app/api/uploads/profile-source/route.ts', import.meta.url), 'utf8'), {

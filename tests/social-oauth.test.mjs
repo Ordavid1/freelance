@@ -49,25 +49,29 @@ test('only github and linkedin are providers', () => {
 test('imports keep only the profile fields and never the token', async (t) => {
   const calls = [];
   t.mock.method(globalThis, 'fetch', async (url, init) => {
-    calls.push({ url: String(url), auth: init?.headers?.Authorization });
-    if (String(url).includes('github.com/user')) return Response.json({ login: 'octo', name: 'Octo Cat', bio: 'builds things', html_url: 'https://github.com/octo', company: 'Acme', location: 'IL', blog: 'octo.dev', access: 'x' });
+    const { hostname, pathname } = new URL(String(url));
+    calls.push({ hostname, auth: init?.headers?.Authorization });
+    if (hostname === 'api.github.com' && pathname !== '/user') return new Response('', { status: 404 });
+    if (hostname === 'api.github.com') return Response.json({ login: 'octo', name: 'Octo Cat', bio: 'builds things', html_url: 'https://github.com/octo', company: 'Acme', location: 'IL', blog: 'octo.dev', access: 'x' });
     return Response.json({ given_name: 'Dana', family_name: 'Levi', email: 'dana@example.com', profile: 'https://www.linkedin.com/in/dana' });
   });
   const api = load();
   const gh = await api.fetchSocialImport('github', 'tok');
   assert.equal(gh.url, 'https://github.com/octo');
   assert.equal(gh.profile.name, 'Octo Cat');
-  assert.match(gh.sourceText, /Company: Acme/);
+  assert.match(gh.sourceText, /Company \(as written by the owner\): Acme/);
   assert.equal(JSON.stringify(gh).includes('tok'), false);
   const li = await api.fetchSocialImport('linkedin', 'tok');
   assert.equal(li.profile.name, 'Dana Levi');
   assert.equal(li.url, 'https://www.linkedin.com/in/dana');
   assert.equal(li.sourceText.includes('dana@example.com'), false, 'the email is not sent on to the AI step');
-  assert.deepEqual(calls.map((call) => call.auth), ['Bearer tok', 'Bearer tok']);
+  // GitHub enrichment calls use the same one-time token; every request carries it and nothing else stores it.
+  assert.ok(calls.every((call) => call.auth === 'Bearer tok'));
+  assert.equal(calls.filter((call) => call.hostname === 'api.linkedin.com').length, 1);
 });
 
 test('a profile URL on another host is dropped', async (t) => {
-  t.mock.method(globalThis, 'fetch', async () => Response.json({ login: 'octo', html_url: 'https://evil.example/octo' }));
+  t.mock.method(globalThis, 'fetch', async (url) => String(url).endsWith('/user') ? Response.json({ login: 'octo', html_url: 'https://evil.example/octo' }) : new Response('', { status: 404 }));
   const api = load();
   const gh = await api.fetchSocialImport('github', 'tok');
   assert.equal(gh.url, 'https://github.com/octo');

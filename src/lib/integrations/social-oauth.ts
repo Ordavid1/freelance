@@ -1,5 +1,6 @@
 import 'server-only';
 import { randomBytes } from 'node:crypto';
+import { buildGitHubSourceText, fetchGitHubDeveloperProfile, gitHubSkills } from '@/lib/integrations/github-profile';
 
 // Direct OAuth for the GitHub and LinkedIn profile imports. The server exchanges the authorization code once, reads the
 // member's own public profile fields with the short-lived access token, stores only those fields, and discards the token.
@@ -146,27 +147,25 @@ export async function fetchSocialImport(provider: SocialProvider, accessToken: s
     const login = safeText(user.login, 80);
     const fallbackUrl = /^[A-Za-z0-9-]+$/.test(login) ? `https://github.com/${login}` : '';
     const url = httpsUrl(user.html_url, ['github.com']) || fallbackUrl;
-    const name = safeText(user.name, 120) || login;
-    const bio = safeText(user.bio, 1500);
-    const sourceText = [
-      `GitHub profile: ${name}`,
-      `Username: ${login}`,
-      `Profile URL: ${url}`,
-      bio && `Bio: ${bio}`,
-      safeText(user.company, 200) && `Company: ${safeText(user.company, 200)}`,
-      safeText(user.location, 200) && `Location: ${safeText(user.location, 200)}`,
-      safeText(user.blog, 300) && `Blog: ${safeText(user.blog, 300)}`,
-    ].filter(Boolean).join('\n').slice(0, 14_000);
-    return { provider, sourceText, profile: { name, headline: '', bio, skills: [], portfolio: '', experience: '', education: '' }, url };
+    // The developer profile reads public repositories, languages, READMEs and activity with this same short-lived token.
+    const developer = await fetchGitHubDeveloperProfile(accessToken, user);
+    const sourceText = buildGitHubSourceText(developer, url);
+    return { provider, sourceText, profile: { name: developer.name, headline: '', bio: developer.bio, skills: gitHubSkills(developer), portfolio: '', experience: '', education: '' }, url };
   }
+  // LinkedIn's open OpenID Connect `userinfo` returns only identity fields (name, picture, locale); headline, positions
+  // and skills need partner-only APIs. Career data comes from the member's own data export upload instead
+  // (src/lib/imports/linkedin/export.ts).
   const info = await providerGet('https://api.linkedin.com/v2/userinfo', accessToken);
   const name = [safeText(info.given_name, 100), safeText(info.family_name, 100)].filter(Boolean).join(' ') || safeText(info.name, 200);
   const url = httpsUrl(info.profile, ['linkedin.com', 'www.linkedin.com']);
-  const headline = safeText(info.headline, 500);
+  const locale = info.locale && typeof info.locale === 'object' ? info.locale as Record<string, unknown> : {};
+  const country = /^[A-Z]{2}$/.test(String(locale.country || '')) ? String(locale.country) : '';
+  const language = /^[a-z]{2}$/.test(String(locale.language || '')) ? String(locale.language) : '';
   const sourceText = [
-    `LinkedIn profile: ${name}`,
+    `LinkedIn sign-in: ${name}`,
     url && `Profile URL: ${url}`,
-    headline && `Headline: ${headline}`,
+    (country || language) && `Account locale: ${[language, country].filter(Boolean).join('-')}`,
+    'LinkedIn\'s open sign-in shares only the name. Positions, education and skills come only from an uploaded LinkedIn data export or profile PDF.',
   ].filter(Boolean).join('\n').slice(0, 4000);
-  return { provider, sourceText, profile: { name, headline: headline.slice(0, 140), bio: '', skills: [], portfolio: url, experience: '', education: '' }, url };
+  return { provider, sourceText, profile: { name, headline: '', bio: '', skills: [], portfolio: url, experience: '', education: '' }, url };
 }
