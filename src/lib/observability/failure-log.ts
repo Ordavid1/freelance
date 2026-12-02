@@ -12,8 +12,21 @@ export type LogSeverity = 'ERROR' | 'WARNING';
 
 const MAX_FIELD_LENGTH = 200;
 
+// Error text can echo what a provider or a library was handed. Redact the usual secret shapes before it is persisted
+// in logs and forwarded by alerts; messages are the one free-text field, so they get this pass on top of truncation.
+const REDACTIONS: [RegExp, string][] = [
+  [/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [redacted]'],
+  [/\b((?:access_|refresh_|id_)?token|code|secret|client_secret|password|api[_-]?key|authorization)(["'\s]*[:=]["'\s]*)[^\s"'&,;]+/gi, '$1$2[redacted]'],
+  [/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g, '[redacted-jwt]'],
+  [/\b[A-Za-z0-9_-]{32,}\b/g, '[redacted]'],
+];
+
+export function redactSecrets(text: string): string {
+  return REDACTIONS.reduce((current, [pattern, replacement]) => current.replace(pattern, replacement), text);
+}
+
 export function errorMessage(error: unknown): string {
-  return String((error as { message?: unknown } | null)?.message ?? error).slice(0, MAX_FIELD_LENGTH);
+  return redactSecrets(String((error as { message?: unknown } | null)?.message ?? error)).slice(0, MAX_FIELD_LENGTH);
 }
 
 export function logFailure(event: string, fields: Record<string, LogValue> = {}, severity: LogSeverity = 'ERROR'): void {

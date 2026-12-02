@@ -43,3 +43,14 @@ test('cardcom is checked once billing is on', () => {
   const checks = health({ BILLING_ENABLED: 'true' });
   assert.deepEqual(checks.find((c) => c.id === 'cardcom').missing.length, 3);
 });
+
+test('errorMessage redacts bearer tokens, key=value secrets, JWTs and long opaque strings', () => {
+  const { errorMessage } = loadModule('src/lib/observability/failure-log.ts');
+  // Assembled at run time so the test file holds no token-shaped literal for secret scanners to flag.
+  const jwt = ['eyJ', 'hbGciOiJIUzI1NiJ9'].join('') + '.' + ['eyJ', 'zdWIiOiIxMjM0NTY3ODkwIn0'].join('') + '.' + 'abcdefghijk';
+  const oauth = 'gho' + '_secretvalue';
+  const text = errorMessage(new Error(`401 Bearer abc.def-123 access_token=${oauth} code: 4/0AbCdEf jwt ${jwt} blob ${'a'.repeat(40)} ok`));
+  for (const leaked of ['abc.def-123', oauth, '4/0AbCdEf', jwt, 'a'.repeat(40)]) assert.ok(!text.includes(leaked), `leaked ${leaked}: ${text}`);
+  assert.ok(text.endsWith('ok'));
+  assert.equal(errorMessage(new Error('Profile request failed (502)')), 'Profile request failed (502)');
+});
