@@ -39,3 +39,18 @@ test('successful and client-error responses are not logged', async () => {
     assert.deepEqual(t.lines, []);
   } finally { t.restore(); }
 });
+
+test('a 5xx from a policy step before the handler is logged too', async () => {
+  const lines = [];
+  const original = console.error;
+  console.error = (line) => lines.push(JSON.parse(line));
+  try {
+    const policy = loadPolicy({
+      '@/lib/auth/session': { getCurrentUser: async () => ({ uid: 'u1' }), isSameOrigin: () => true },
+      '@/lib/security/marketplace-policy': { accountWriteDenied: async () => Response.json({ error: 'unavailable' }, { status: 503 }) },
+    });
+    const response = await policy.route('social.connect', {}, async () => Response.json({ ok: true }))(new Request('https://freelance-place.com/api/integrations/github/connect'));
+    assert.equal(response.status, 503);
+    assert.deepEqual(lines.map((line) => [line.operation, line.status]), [['social.connect', 503]]);
+  } finally { console.error = original; }
+});
