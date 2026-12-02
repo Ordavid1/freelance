@@ -36,6 +36,12 @@ export function nangoHeaders() {
   return { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' };
 }
 
+export class NangoRequestError extends Error {
+  constructor(readonly status: number, readonly code: string, detail: string) {
+    super(`Nango request failed (${status}${code ? ` ${code}` : ''})${detail ? `: ${detail}` : ''}`);
+  }
+}
+
 export async function nangoJson<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${nangoBaseUrl}${path}`, {
     ...init,
@@ -43,7 +49,14 @@ export async function nangoJson<T>(path: string, init?: RequestInit): Promise<T>
     cache: 'no-store',
     signal: AbortSignal.timeout(15_000),
   });
-  if (!response.ok) throw new Error(`Nango request failed (${response.status})`);
+  if (!response.ok) {
+    // Keep the provider's error code (never the body wholesale: it can echo request data) so a failed
+    // connection is diagnosable from the server logs instead of only showing the user a generic message.
+    const detail = await response.json().catch(() => null) as { error?: { code?: unknown; message?: unknown } } | null;
+    const code = typeof detail?.error?.code === 'string' ? detail.error.code.slice(0, 80) : '';
+    const message = typeof detail?.error?.message === 'string' ? detail.error.message.slice(0, 200) : '';
+    throw new NangoRequestError(response.status, code, message);
+  }
   return response.json() as Promise<T>;
 }
 

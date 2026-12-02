@@ -27,7 +27,8 @@ export const POST = route('nango.session', { body: { type: 'json', maxBytes: 4_0
     const token = response.data?.token ?? response.token;
     if (!token) throw new Error('Nango did not return a session token');
     return NextResponse.json({ token });
-  } catch {
+  } catch (error) {
+    console.error('nango.session failed', { provider, integration: configuredIntegrationId, error: error instanceof Error ? error.message : String(error) });
     return NextResponse.json({ error: 'לא הצלחנו להתחיל חיבור מאובטח ל־Nango. בדקו שהאינטגרציה פעילה ונסו שוב.' }, { status: 502 });
   }
 });
