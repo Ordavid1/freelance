@@ -18,7 +18,7 @@ type LinkPlatform = typeof platforms[number];
 type SocialProvider = 'github' | 'linkedin';
 type SourcePanelKey = LinkPlatform | SocialProvider | 'dribbble' | 'xplace';
 type Profile = { name: string; headline: string; bio: string; skills: string[]; portfolio: string; experience: string; education: string; website?: string; avatar?: string };
-type SocialSource = { provider: SocialProvider; sourceText: string; profile: Partial<Profile>; url: string; connectionId: string };
+type SocialSource = { provider: SocialProvider; sourceText: string; profile: Partial<Profile>; url: string };
 type DribbbleSource = { provider: 'dribbble'; sourceText: string; profile: Partial<Profile>; url: string };
 type XPlaceSource = Pick<XPlaceProfileImport, 'provider' | 'sourceText' | 'profile' | 'url' | 'warnings' | 'counts' | 'ownerSignal'>;
 type StoredSource = { id: string; name: string; size: number };
@@ -71,10 +71,7 @@ export function ProfileStudio({ userId }: { userId: string }) {
   const [source, setSource] = useState<LinkPlatform | null>(null);
   const [expandedSource, setExpandedSource] = useState<SourcePanelKey | null>(null);
   const [linkError, setLinkError] = useState('');
-  const [socialConnections, setSocialConnections] = useState<Partial<Record<SocialProvider, string>>>({});
   const [socialSources, setSocialSources] = useState<Partial<Record<SocialProvider, SocialSource>>>({});
-  const [importing, setImporting] = useState<Partial<Record<SocialProvider, boolean>>>({});
-  const [importErrors, setImportErrors] = useState<Partial<Record<SocialProvider, string>>>({});
   const [connecting, setConnecting] = useState<SocialProvider | 'dribbble' | null>(null);
   const [dribbbleSource, setDribbbleSource] = useState<DribbbleSource | null>(null);
   const xplaceFlags = useXPlaceFlags();
@@ -89,7 +86,6 @@ export function ProfileStudio({ userId }: { userId: string }) {
   const [uploading, setUploading] = useState(false);
   const [fileLoadError, setFileLoadError] = useState('');
   const restoredDraft = useRef(false);
-  const importRequests = useRef<Partial<Record<SocialProvider, number>>>({});
   const approvedLinksKey = `fz-profile-approved-links:${userId}`;
   const xplaceKey = `${XPLACE_IMPORT_KEY}:${userId}`;
   const dribbbleDraftKey = `${DRIBBBLE_DRAFT_KEY}:${userId}`;
@@ -113,7 +109,9 @@ export function ProfileStudio({ userId }: { userId: string }) {
       }
     } catch { /* The import can be repeated when browser storage is unavailable. */ }
     const query = new URLSearchParams(window.location.search);
-    const dribbbleResult = query.get('dribbble');
+    // Every provider that connects by redirect returns to this page as ?<provider>=<status>.
+    const resultProvider = (['dribbble', 'github', 'linkedin'] as const).find((name) => query.get(name));
+    const dribbbleResult = resultProvider ? query.get(resultProvider) : null;
     if (dribbbleResult) {
       try {
         const saved = sessionStorage.getItem(dribbbleDraftKey);
@@ -131,16 +129,17 @@ export function ProfileStudio({ userId }: { userId: string }) {
       } catch { /* Ignore invalid temporary editor state. */ }
       finally { sessionStorage.removeItem(dribbbleDraftKey); }
     }
+    const providerName = resultProvider === 'dribbble' ? 'Dribbble' : resultProvider ? providerLabels[resultProvider] : '';
     const resultMessages: Record<string, string> = {
-      connected: 'פרופיל Dribbble והעבודות הציבוריות נטענו. לחצו על יצירת פרופיל בעזרת AI כדי לשלב אותם בפרופיל.',
-      denied: 'חיבור Dribbble בוטל. אפשר לנסות שוב בכל עת.',
-      failed: 'לא הצלחנו לייבא את Dribbble. בדקו את הגדרות החיבור ונסו שוב.',
-      unconfigured: 'חיבור Dribbble עדיין לא הוגדר בסביבת השרת.',
-      'state-error': 'בקשת החיבור ל־Dribbble פגה או לא התאימה. התחילו את החיבור מחדש.',
+      connected: resultProvider === 'dribbble' ? 'פרופיל Dribbble והעבודות הציבוריות נטענו. לחצו על יצירת פרופיל בעזרת AI כדי לשלב אותם בפרופיל.' : `פרטי ${providerName} נטענו. לחצו על יצירת פרופיל בעזרת AI כדי לשלב אותם בפרופיל.`,
+      denied: `חיבור ${providerName} בוטל. אפשר לנסות שוב בכל עת.`,
+      failed: `לא הצלחנו לייבא את ${providerName}. בדקו את הגדרות החיבור ונסו שוב.`,
+      unconfigured: `חיבור ${providerName} עדיין לא הוגדר בסביבת השרת.`,
+      'state-error': `בקשת החיבור ל־${providerName} פגה או לא התאימה. התחילו את החיבור מחדש.`,
     };
-    if (dribbbleResult && resultMessages[dribbbleResult]) {
+    if (resultProvider && dribbbleResult && resultMessages[dribbbleResult]) {
       setNotice(resultMessages[dribbbleResult]);
-      query.delete('dribbble');
+      query.delete(resultProvider);
       const suffix = query.toString();
       window.history.replaceState({}, '', `${window.location.pathname}${suffix ? `?${suffix}` : ''}${window.location.hash}`);
     }
@@ -160,13 +159,13 @@ export function ProfileStudio({ userId }: { userId: string }) {
       const data = await response.json() as { import?: DribbbleSource | null };
       setDribbbleSource(data.import || null);
     }).catch((error) => setNotice(error instanceof Error ? error.message : 'טעינת ייבוא Dribbble נכשלה.'));
-    fetch('/api/integrations/nango/connections', { cache: 'no-store' }).then(async (response) => {
-      if (!response.ok) throw new Error('לא הצלחנו לבדוק חיבורים קיימים. רעננו את העמוד ונסו שוב.');
-      const data = await response.json() as { connections?: { provider: SocialProvider; connectionId: string }[] };
-      const connections = (data.connections || []).filter(({ provider, connectionId }) => ['github', 'linkedin'].includes(provider) && typeof connectionId === 'string');
-      setSocialConnections(Object.fromEntries(connections.map(({ provider, connectionId }) => [provider, connectionId])));
-      await Promise.all(connections.map(({ provider, connectionId }) => importSocialSource(provider, connectionId)));
-    }).catch((error) => setNotice(error instanceof Error ? error.message : 'בדיקת החיבורים נכשלה.'));
+    for (const provider of ['github', 'linkedin'] as const) {
+      fetch(`/api/integrations/${provider}`, { cache: 'no-store' }).then(async (response) => {
+        if (!response.ok) throw new Error(`לא הצלחנו לטעון את ייבוא ${providerLabels[provider]}. אפשר לנסות לרענן את העמוד.`);
+        const data = await response.json() as { import?: SocialSource | null };
+        if (data.import) setSocialSources((current) => ({ ...current, [provider]: data.import! }));
+      }).catch((error) => setNotice(error instanceof Error ? error.message : `טעינת ייבוא ${providerLabels[provider]} נכשלה.`));
+    }
   }, [userId]);
 
   async function refreshFiles() {
@@ -205,32 +204,6 @@ export function ProfileStudio({ userId }: { userId: string }) {
     if (!response?.ok) { setNotice('לא הצלחנו למחוק את המסמך.'); return; }
     setFiles((current) => current.filter((file) => file.id !== id));
     setNotice('המסמך נמחק מהחשבון שלך.');
-  }
-
-  async function importSocialSource(provider: SocialProvider, connectionId: string) {
-    const requestId = (importRequests.current[provider] || 0) + 1;
-    importRequests.current[provider] = requestId;
-    setImporting((current) => ({ ...current, [provider]: true }));
-    setImportErrors((current) => ({ ...current, [provider]: '' }));
-    try {
-      const response = await fetch('/api/integrations/nango/import', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ provider, connectionId }),
-      });
-      const imported = await response.json();
-      if (!response.ok) throw new Error(imported.error || 'החיבור אושר, אבל ייבוא פרטי הפרופיל נכשל.');
-      if (importRequests.current[provider] !== requestId) return false;
-      setSocialSources((current) => ({ ...current, [provider]: { ...imported, connectionId } }));
-      return true;
-    } catch (error) {
-      if (importRequests.current[provider] === requestId) {
-        setSocialSources((current) => { const next = { ...current }; delete next[provider]; return next; });
-        setImportErrors((current) => ({ ...current, [provider]: error instanceof Error ? error.message : 'ייבוא פרטי הפרופיל נכשל.' }));
-      }
-      return false;
-    } finally {
-      if (importRequests.current[provider] === requestId) setImporting((current) => ({ ...current, [provider]: false }));
-    }
   }
 
   function editLink(platform: LinkPlatform) {
@@ -300,51 +273,16 @@ export function ProfileStudio({ userId }: { userId: string }) {
     setXplaceOpen((current) => !current);
   }
 
-  async function connectSocial(provider: SocialProvider) {
+  function connectSocial(provider: SocialProvider) {
+    try {
+      sessionStorage.setItem(dribbbleDraftKey, JSON.stringify({ links, linkDrafts, source, profile, tag }));
+    } catch { /* OAuth can continue when browser storage is unavailable. */ }
     setExpandedSource(null);
     setSource(null);
     setXplaceOpen(false);
     setConnecting(provider);
-    setNotice('');
-    try {
-      const sessionResponse = await fetch('/api/integrations/nango/session', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ provider }),
-      });
-      const session = await sessionResponse.json();
-      if (!sessionResponse.ok) throw new Error(session.error || 'לא הצלחנו להתחיל את החיבור.');
-
-      const { default: Nango } = await import('@nangohq/frontend');
-      const nango = new Nango();
-      let finished = false;
-      const connect = nango.openConnectUI({
-        sessionToken: session.token,
-        lang: 'he',
-        themeOverride: 'light',
-        onEvent: async (event) => {
-          if (event.type === 'error') {
-            setNotice(`חיבור ${providerLabels[provider]} נכשל. ${event.payload.errorMessage}`);
-            setConnecting(null);
-          }
-          if (event.type === 'close' && !finished) setConnecting(null);
-          if (event.type === 'connect' && !finished) {
-            finished = true;
-            const connectionId = event.payload.connectionId;
-            setSocialConnections((current) => ({ ...current, [provider]: connectionId }));
-            setExpandedSource(provider);
-            connect.close();
-            try {
-              const loaded = await importSocialSource(provider, connectionId);
-              setNotice(loaded ? `פרטי ${providerLabels[provider]} נטענו. לחצו על יצירת פרופיל בעזרת AI כדי לשלב אותם בפרופיל.` : `${providerLabels[provider]} מחובר. ייבוא פרטי הפרופיל לא הושלם; אפשר לנסות שוב בכרטיס החיבור.`);
-            } finally {
-              setConnecting(null);
-            }
-          }
-        },
-      });
-    } catch (error) {
-      setConnecting(null);
-      setNotice(error instanceof Error ? error.message : `לא הצלחנו לחבר את ${providerLabels[provider]}.`);
-    }
+    setNotice(`מעבירים אותך ל־${providerLabels[provider]} לאישור קריאת פרטי הפרופיל.`);
+    window.location.assign(`/api/integrations/${provider}/connect`);
   }
 
   function persistXPlace(next: XPlaceSource | null) {
@@ -386,17 +324,11 @@ export function ProfileStudio({ userId }: { userId: string }) {
   }
 
   async function disconnectSocial(provider: SocialProvider) {
-    const connectionId = socialConnections[provider];
-    if (!connectionId) return;
-    const response = await fetch(`/api/integrations/nango/connections?provider=${provider}&connectionId=${encodeURIComponent(connectionId)}`, { method: 'DELETE' }).catch(() => null);
-    if (!response?.ok) { setNotice('לא הצלחנו לנתק את החשבון. נסו שוב.'); return; }
-    importRequests.current[provider] = (importRequests.current[provider] || 0) + 1;
+    const response = await fetch(`/api/integrations/${provider}`, { method: 'DELETE' }).catch(() => null);
+    if (!response?.ok) { setNotice('לא הצלחנו להסיר את הייבוא. נסו שוב.'); return; }
     setSocialSources((current) => { const next = { ...current }; delete next[provider]; return next; });
-    setSocialConnections((current) => { const next = { ...current }; delete next[provider]; return next; });
-    setImportErrors((current) => { const next = { ...current }; delete next[provider]; return next; });
-    setImporting((current) => ({ ...current, [provider]: false }));
     setExpandedSource((current) => current === provider ? null : current);
-    setNotice(`חיבור ${providerLabels[provider]} נותק. אפשר לבטל הרשאה גם בהגדרות הספק; מידע שכבר נשמר בפרופיל לא נמחק.`);
+    setNotice(`הייבוא מ־${providerLabels[provider]} הוסר. לביטול הרשאת האפליקציה, בקרו בהגדרות החשבון ב־${providerLabels[provider]}; מידע שכבר נשמר בפרופיל לא נמחק.`);
   }
 
   async function removeDribbbleImport() {
@@ -460,7 +392,6 @@ export function ProfileStudio({ userId }: { userId: string }) {
     catch { setNotice('לא הצלחנו לטעון את התמונה. נסו לבחור תמונה אחרת.'); }
   }
 
-  const hasPendingImport = Object.values(importing).some(Boolean);
   const hasSources = files.length > 0 || Object.values(links).some(Boolean) || Object.keys(socialSources).length > 0 || Boolean(dribbbleSource) || Boolean(xplaceSource);
 
   return <section className={`profile-studio ${styles.studio}`}>
@@ -479,9 +410,9 @@ export function ProfileStudio({ userId }: { userId: string }) {
 
       <h3>חיבור לפרופילים המקצועיים</h3>
       <div className={`social-sources ${styles.platformButtons}`}>
-        {(['linkedin', 'github'] as const).map((provider) => <button type="button" key={provider} className={`${styles.platformButton} ${socialConnections[provider] ? styles.platformButtonConnected : ''}`} aria-pressed={Boolean(socialConnections[provider])} aria-expanded={socialConnections[provider] ? expandedSource === provider : undefined} aria-controls={socialConnections[provider] ? 'profile-source-detail' : undefined} aria-label={`${providerLabels[provider]}${socialConnections[provider] ? ' מחובר' : ' — חיבור חשבון'}`} disabled={connecting !== null} onClick={() => socialConnections[provider] ? toggleSourceDetails(provider) : void connectSocial(provider)}>
+        {(['linkedin', 'github'] as const).map((provider) => <button type="button" key={provider} className={`${styles.platformButton} ${socialSources[provider] ? styles.platformButtonConnected : ''}`} aria-pressed={Boolean(socialSources[provider])} aria-expanded={socialSources[provider] ? expandedSource === provider : undefined} aria-controls={socialSources[provider] ? 'profile-source-detail' : undefined} aria-label={`${providerLabels[provider]}${socialSources[provider] ? ' מחובר' : ' — חיבור חשבון'}`} disabled={connecting !== null} onClick={() => socialSources[provider] ? toggleSourceDetails(provider) : connectSocial(provider)}>
           <PlatformIcon platform={provider} /><span dir="ltr">{providerLabels[provider]}</span>
-          {socialConnections[provider] ? <SourceDisclosure expanded={expandedSource === provider}/> : <span className={styles.addMark} aria-hidden="true">＋</span>}
+          {socialSources[provider] ? <SourceDisclosure expanded={expandedSource === provider}/> : <span className={styles.addMark} aria-hidden="true">＋</span>}
           {connecting === provider && <span className={styles.connectingText}>מתחברים…</span>}
         </button>)}
         <button type="button" className={`${styles.platformButton} ${dribbbleSource ? styles.platformButtonConnected : ''}`} aria-pressed={Boolean(dribbbleSource)} aria-expanded={dribbbleSource ? expandedSource === 'dribbble' : undefined} aria-controls={dribbbleSource ? 'profile-source-detail' : undefined} aria-label={`Dribbble${dribbbleSource ? ' מחובר' : ' — חיבור חשבון'}`} disabled={connecting !== null} onClick={() => dribbbleSource ? toggleSourceDetails('dribbble') : connectDribbble()}>
@@ -507,11 +438,11 @@ export function ProfileStudio({ userId }: { userId: string }) {
         <PlatformIcon platform={platform} /><div className={styles.sourceDetails}><strong>{platform} נוסף <SourceCheck /></strong><a href={links[platform]} target="_blank" rel="noreferrer" dir="ltr">{links[platform]}</a><small>הקישור אושר ליצירת הפרופיל</small></div>
         <div className={styles.sourceActions}><button type="button" onClick={() => editLink(platform)}>עריכה</button><button type="button" onClick={() => removeLink(platform)} aria-label={`הסרת קישור ${platform}`}>הסרה</button></div>
       </article>)}
-      {(['linkedin', 'github'] as const).filter((provider) => socialConnections[provider] && expandedSource === provider).map((provider) => {
+      {(['linkedin', 'github'] as const).filter((provider) => socialSources[provider] && expandedSource === provider).map((provider) => {
         const imported = socialSources[provider];
         return <article className={`${styles.sourceCard} ${styles.sourceCardReveal}`} key={provider} id={`profile-source-${provider}`} tabIndex={-1}>
-          <PlatformIcon platform={provider} /><div className={styles.sourceDetails}><strong>{providerLabels[provider]} מחובר <SourceCheck /></strong><small>{importing[provider] ? 'מייבאים את פרטי הפרופיל…' : imported ? imported.profile.name || 'פרטי הפרופיל ייכללו ביצירה' : 'ההרשאה לחשבון התקבלה'}</small>{imported?.url && <a href={imported.url} target="_blank" rel="noreferrer">פתיחת הפרופיל ↗</a>}{importErrors[provider] && <p className={styles.sourceError} role="status">{importErrors[provider]}</p>}</div>
-          <div className={styles.sourceActions}><button type="button" disabled={Boolean(importing[provider])} onClick={() => void importSocialSource(provider, socialConnections[provider]!)}>{importErrors[provider] ? 'ניסיון ייבוא נוסף' : 'רענון פרטים'}</button><button type="button" disabled={Boolean(importing[provider])} onClick={() => void disconnectSocial(provider)} aria-label={`ניתוק ${providerLabels[provider]}`}>ניתוק</button></div>
+          <PlatformIcon platform={provider} /><div className={styles.sourceDetails}><strong>{providerLabels[provider]} מחובר <SourceCheck /></strong><small>{imported ? imported.profile.name || 'פרטי הפרופיל ייכללו ביצירה' : 'ההרשאה לחשבון התקבלה'}</small>{imported?.url && <a href={imported.url} target="_blank" rel="noreferrer">פתיחת הפרופיל ↗</a>}</div>
+          <div className={styles.sourceActions}><button type="button" disabled={connecting !== null} onClick={() => connectSocial(provider)}>רענון ייבוא</button><button type="button" onClick={() => void disconnectSocial(provider)} aria-label={`ניתוק ${providerLabels[provider]}`}>ניתוק</button></div>
         </article>;
       })}
       {dribbbleSource && expandedSource === 'dribbble' && <article className={`${styles.sourceCard} ${styles.sourceCardReveal}`} key="dribbble" id="profile-source-dribbble" tabIndex={-1}>
@@ -525,9 +456,9 @@ export function ProfileStudio({ userId }: { userId: string }) {
       </div>
       <small>GitHub ו־LinkedIn יתחברו בחלון מאובטח. אפשר להסיר את הייבוא בכל עת לפני יצירת הפרופיל.</small>
       <small className={styles.sourceHint}>GitHub מייבא שם, שם משתמש, תיאור, חברה, מיקום, אתר אישי וקישור לפרופיל. מאגרים וקוד אינם מיובאים.</small>
-      <small className={styles.sourceHint}>LinkedIn מייבא שם, קישור לפרופיל, כותרת מקצועית ואימייל אם הם נמסרים בהרשאות החשבון. ניסיון תעסוקתי וכישורים אינם מיובאים.</small>
+      <small className={styles.sourceHint}>LinkedIn מייבא שם, קישור לפרופיל, כותרת מקצועית אם הם נמסרים בהרשאות החשבון. ניסיון תעסוקתי וכישורים אינם מיובאים.</small>
       <small>Dribbble מייבא שם, שם משתמש, ביוגרפיה, מיקום, אתר וקישור לפרופיל, ועד 20 עבודות שפורסמו (כותרות, תיאורים, תגיות וקישורים). הסרת הייבוא אינה מבטלת הרשאה. <a href="https://dribbble.com/account/applications" target="_blank" rel="noreferrer">ניהול הרשאות ↗</a></small>
-      <button type="button" className="generate-profile" disabled={busy || hasPendingImport || !hasSources || aiQuota?.remaining === 0} onClick={generate}>{busy ? 'יוצרים את הפרופיל…' : hasPendingImport ? 'מייבאים את המקורות…' : '✦ יצירת פרופיל בעזרת AI'}</button>
+      <button type="button" className="generate-profile" disabled={busy || !hasSources || aiQuota?.remaining === 0} onClick={generate}>{busy ? 'יוצרים את הפרופיל…' : '✦ יצירת פרופיל בעזרת AI'}</button>
       {aiQuota && <small className="ai-quota" data-remaining={aiQuota.remaining}>{aiProfileQuotaLabel(aiQuota)}</small>}
     </div>
     <p role="status">{notice}</p>

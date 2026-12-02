@@ -153,13 +153,13 @@ test('account state is declared on every signed-in operation, and only there', (
 // Plan item 4. Writes that create content, spend money or call a provider need an active account.
 const ACTIVE = [
   'ai.profile', 'ai.projectBrief', 'upload.create', 'profile.update', 'import.xplace.project', 'import.xplace.ingest',
-  'nango.session', 'nango.import', 'dribbble.connect', 'dribbble.callback', 'savedProject.toggle', 'project.create',
+  'social.connect', 'social.callback', 'dribbble.connect', 'dribbble.callback', 'savedProject.toggle', 'project.create',
   'proposal.create', 'message.send', 'headhunter.apply', 'headhunter.update', 'headhunter.handle.rename', 'billing.checkout',
 ];
 // Restricted accounts must still be able to read, leave, appeal, block and clean up.
 const ANY_MUTATING = [
   'billing.card', 'billing.confirm', 'billing.cancel', 'safety.block', 'safety.appeal', 'mailPreferences.update',
-  'upload.delete', 'nango.connections.delete', 'dribbble.disconnect', 'project.close', 'proposal.withdraw',
+  'upload.delete', 'social.disconnect', 'dribbble.disconnect', 'project.close', 'proposal.withdraw',
   'headhunter.handle.check', 'support.message', 'membership.access',
 ];
 

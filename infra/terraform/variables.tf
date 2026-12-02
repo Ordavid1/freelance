@@ -86,6 +86,53 @@ variable "dribbble_redirect_uri" {
   description = "Registered Dribbble callback URI. Defaults to the canonical app host's callback route."
 }
 
+variable "github_client_id" {
+  type        = string
+  default     = null
+  nullable    = true
+  description = "Public client ID from the GitHub OAuth app used for the direct profile import."
+}
+variable "github_client_secret_name" {
+  type        = string
+  default     = null
+  nullable    = true
+  description = "Existing Secret Manager secret containing the GitHub OAuth client secret. The value is never stored in Terraform."
+}
+variable "github_client_secret_version" {
+  type        = string
+  default     = "1"
+  description = "Enabled Secret Manager version for the GitHub OAuth client secret."
+}
+variable "github_redirect_uri" {
+  type        = string
+  default     = null
+  nullable    = true
+  description = "Registered GitHub callback URI. Defaults to the canonical app host's callback route."
+}
+variable "linkedin_client_id" {
+  type        = string
+  default     = null
+  nullable    = true
+  description = "Public client ID from the LinkedIn OAuth app used for the direct profile import."
+}
+variable "linkedin_client_secret_name" {
+  type        = string
+  default     = null
+  nullable    = true
+  description = "Existing Secret Manager secret containing the LinkedIn OAuth client secret. The value is never stored in Terraform."
+}
+variable "linkedin_client_secret_version" {
+  type        = string
+  default     = "1"
+  description = "Enabled Secret Manager version for the LinkedIn OAuth client secret."
+}
+variable "linkedin_redirect_uri" {
+  type        = string
+  default     = null
+  nullable    = true
+  description = "Registered LinkedIn callback URI. Defaults to the canonical app host's callback route."
+}
+
 variable "billing_enabled" {
   type        = bool
   default     = false
