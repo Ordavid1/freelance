@@ -182,8 +182,8 @@ export function ProfileStudio({ userId }: { userId: string }) {
   }
 
   async function addFiles(incoming: File[]) {
-    if (incoming.some((file) => file.size > 8 * 1024 * 1024 || !/\.(pdf|txt|md|csv|zip)$/i.test(file.name))) {
-      setNotice('אפשר להוסיף PDF, TXT, MD או ייצוא נתונים מ־LinkedIn (ZIP/CSV), עד 8MB לקובץ.');
+    if (incoming.some((file) => file.size > 8 * 1024 * 1024 || !/\.(pdf|txt|md|csv)$/i.test(file.name))) {
+      setNotice('אפשר להוסיף PDF, TXT, MD או CSV מ־LinkedIn, עד 8MB לקובץ.');
       return;
     }
     if (incoming.length + files.length > 5) { setNotice('אפשר לשמור עד 5 מסמכים בפרופיל.'); return; }
@@ -414,8 +414,8 @@ export function ProfileStudio({ userId }: { userId: string }) {
       <h2>המקורות שלך</h2>
       <label className="profile-drop" onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); void addFiles(Array.from(event.dataTransfer.files)); }}>
         <span>↥</span><strong>גררו לכאן את העבודה שלכם</strong>
-        <input className={styles.fileInput} aria-label="בחירת מסמכי פרופיל" type="file" multiple accept=".pdf,.txt,.md,.csv,.zip" disabled={uploading} onChange={(event) => { void addFiles(Array.from(event.target.files || [])); event.currentTarget.value = ''; }}/>
-        <small>עד 5 קבצים · 8MB לקובץ · PDF / TXT / MD · ייצוא LinkedIn (ZIP / CSV)</small>
+        <input className={styles.fileInput} aria-label="בחירת מסמכי פרופיל" type="file" multiple accept=".pdf,.txt,.md,.csv" disabled={uploading} onChange={(event) => { void addFiles(Array.from(event.target.files || [])); event.currentTarget.value = ''; }}/>
+        <small>עד 5 קבצים · 8MB לקובץ · PDF / TXT / MD / CSV</small>
       </label>
       {files.map((file) => <div className="source-file" key={file.id}>{file.name}<button type="button" onClick={() => void deleteFile(file.id)} aria-label={`מחיקת ${file.name}`}>×</button></div>)}
       {uploading && <small role="status">שומרים מסמך באופן פרטי…</small>}
@@ -468,7 +468,7 @@ export function ProfileStudio({ userId }: { userId: string }) {
       </article>}
       </div>
       <small>GitHub ו־LinkedIn יתחברו בחלון מאובטח. אפשר להסיר את הייבוא בכל עת לפני יצירת הפרופיל.</small>
-      <small id="profile-linkedin-export-hint">LinkedIn משתף בחיבור רק את השם. כדי לשלב את הניסיון, ההשכלה והכישורים: ב־LinkedIn פתחו הגדרות ← פרטיות נתונים ← <span dir="ltr">Get a copy of your data</span>, בחרו את הקבצים Profile, Positions, Education ו־Skills, והעלו כאן את קובץ ה־ZIP שיישלח אליכם (או PDF של הפרופיל).</small>
+      <small id="profile-linkedin-export-hint">LinkedIn משתף בחיבור רק את השם. כדי לשלב את הניסיון, ההשכלה והכישורים: בפרופיל שלכם ב־LinkedIn לחצו על "עוד" ← "שמירה כ־PDF" (<span dir="ltr">More → Save to PDF</span>) והעלו כאן את הקובץ.</small>
       <small className={styles.sourceHint}>GitHub מייבא שם, שם משתמש, תיאור, חברה, מיקום, אתר אישי וקישור לפרופיל. מאגרים וקוד אינם מיובאים.</small>
       <small className={styles.sourceHint}>LinkedIn מייבא שם, קישור לפרופיל, כותרת מקצועית אם הם נמסרים בהרשאות החשבון. ניסיון תעסוקתי וכישורים אינם מיובאים.</small>
       <small>Dribbble מייבא שם, שם משתמש, ביוגרפיה, מיקום, אתר וקישור לפרופיל, ועד 20 עבודות שפורסמו (כותרות, תיאורים, תגיות וקישורים). הסרת הייבוא אינה מבטלת הרשאה. <a href="https://dribbble.com/account/applications" target="_blank" rel="noreferrer">ניהול הרשאות ↗</a></small>
