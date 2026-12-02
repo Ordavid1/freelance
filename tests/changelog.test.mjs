@@ -205,15 +205,18 @@ test('the dismissed list is parsed defensively and capped', () => {
 
 test('the feature toast component keeps its contract', () => {
   const component = read('../src/components/feature-toast.tsx');
-  assert.match(component, /role="status"/);
-  assert.match(component, /aria-live="polite"/);
+  const stack = read('../src/components/toast-stack.tsx');
+  assert.match(stack, /role="status"/);
+  assert.match(stack, /aria-live="polite"/);
   assert.match(component, /CHANGELOG_TOAST_DISMISSED_KEY/);
-  assert.match(component, /aria-label="סגירת ההודעה"/);
-  assert.match(component, /key === 'Escape'/);
+  assert.match(stack, /closeLabel = 'סגירת ההודעה'/);
+  assert.match(stack, /key === 'Escape'/);
+  assert.match(component, /<Toast\b/, 'the feature toast renders through the shared card');
   for (const event of ['shown', 'clicked', 'more', 'dismissed']) assert.ok(component.includes(`feature_toast_${event}`), `tracks ${event}`);
   const storageCalls = component.match(/localStorage\./g) ?? [];
   const guarded = component.match(/try \{[^\n]*localStorage\.[^\n]*\} catch/g) ?? [];
   assert.ok(storageCalls.length > 0 && guarded.length === storageCalls.length, 'every localStorage access sits inside try/catch');
-  assert.match(read('../src/components/feature-toast.module.css'), /prefers-reduced-motion: reduce/);
-  assert.match(read('../src/components/changelog.tsx'), /<FeatureToast panelOpen=\{open\}/, 'the provider renders the toast');
+  assert.match(read('../src/components/toast-stack.module.css'), /prefers-reduced-motion: reduce/);
+  assert.match(read('../src/components/changelog.tsx'), /export function useChangelog/, 'the provider exposes its state to the toast');
+  assert.doesNotMatch(read('../src/components/changelog.tsx'), /<FeatureToast/, 'the provider no longer renders the toast itself');
 });

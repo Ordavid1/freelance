@@ -12,7 +12,8 @@ import {
   withDismissedToastId,
   type ChangelogEntry,
 } from '@/lib/changelog/entries';
-import styles from './feature-toast.module.css';
+import { useChangelog } from './changelog';
+import { Toast, toastCtaClass, toastLinkClass } from './toast-stack';
 
 const SHOW_DELAY_MS = 1200;
 
@@ -35,16 +36,22 @@ function localToday(): string {
  * Small non-modal popup announcing a newly shipped feature. Entirely data-driven: any changelog entry with a `toast`
  * field qualifies (see activeToastEntry). Renders nothing on the server and on the first client render.
  */
-export function FeatureToast({ panelOpen, unservedLinks, onMore }: { panelOpen: boolean; unservedLinks: readonly string[]; onMore: () => void }) {
+export function FeatureToast() {
+  const changelog = useChangelog();
+  const panelOpen = changelog?.open ?? false;
+  const unservedLinks = changelog?.unservedLinks ?? [];
+  const openChangelog = changelog?.openPanel;
   const [entry, setEntry] = useState<ChangelogEntry | null>(null);
   const unservedKey = unservedLinks.join('\n');
+  const enabled = changelog !== null;
 
   useEffect(() => {
+    if (!enabled) return;
     const candidate = activeToastEntry(CHANGELOG_ENTRIES, localToday(), readDismissed(), unservedKey ? unservedKey.split('\n') : []);
     if (!candidate) { setEntry(null); return; }
     const timer = window.setTimeout(() => setEntry(candidate), SHOW_DELAY_MS);
     return () => window.clearTimeout(timer);
-  }, [unservedKey]);
+  }, [enabled, unservedKey]);
 
   const visible = entry !== null && !panelOpen;
   const entryId = entry?.id;
@@ -57,24 +64,18 @@ export function FeatureToast({ panelOpen, unservedLinks, onMore }: { panelOpen: 
     setEntry(null);
   }, [entry]);
 
-  if (!entry || !entry.toast || !entry.link || panelOpen) return null;
+  if (!changelog || !entry || !entry.toast || !entry.link || panelOpen) return null;
   const { toast } = entry;
-  const titleId = `feature-toast-title-${entry.id}`;
+  const link = entry.link;
 
-  return <aside
-    role="status"
-    aria-live="polite"
-    aria-labelledby={titleId}
-    className={styles.toast}
-    onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); dismiss('feature_toast_dismissed'); } }}
-  >
-    <button type="button" className={styles.close} aria-label="סגירת ההודעה" onClick={() => dismiss('feature_toast_dismissed')}>×</button>
-    <span className={styles.kind}>{CHANGELOG_KIND_LABELS[entry.kind]}</span>
-    <strong id={titleId} className={styles.title}>{toast.title.he}</strong>
-    <p className={styles.body}>{toast.body.he}</p>
-    <div className={styles.actions}>
-      <Link href={entry.link} className={styles.cta} onClick={() => dismiss('feature_toast_clicked')}>{toast.cta.he}</Link>
-      <button type="button" className={styles.more} onClick={() => { dismiss('feature_toast_more'); onMore(); }}>עוד ב׳מה חדש׳</button>
-    </div>
-  </aside>;
+  return <Toast
+    id={`feature-${entry.id}`}
+    tag={CHANGELOG_KIND_LABELS[entry.kind]}
+    title={toast.title.he}
+    onClose={() => dismiss('feature_toast_dismissed')}
+    actions={<>
+      <Link href={link} className={toastCtaClass} onClick={() => dismiss('feature_toast_clicked')}>{toast.cta.he}</Link>
+      <button type="button" className={toastLinkClass} onClick={() => { dismiss('feature_toast_more'); openChangelog?.(); }}>עוד ב׳מה חדש׳</button>
+    </>}
+  >{toast.body.he}</Toast>;
 }
