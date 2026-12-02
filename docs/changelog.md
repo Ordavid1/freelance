@@ -21,3 +21,14 @@ Friendly Hebrew for freelancers and clients, describing what the person can now 
 ## Seen state
 
 `localStorage` key `fz-changelog-seen` holds the id of the newest entry the viewer opened. A dot appears on the button while it differs from `latestEntryId()`. Storage is read after mount and every access is in try/catch; without storage the page works and the dot clears for the session once the panel is opened.
+
+## Feature toast
+
+A small non-modal popup (`src/components/feature-toast.tsx`) that announces a new feature site-wide. It is data-driven: an entry opts in with a `toast` field, the component has no feature-specific code.
+
+- Placement: toasts render inside the shared bottom-left `ToastStack` (`src/components/toast-stack.tsx`, mounted in `src/app/layout.tsx` inside `ChangelogProvider`), one closable card each. New announcements should render with `<Toast>` and add themselves to the stack in `layout.tsx`.
+- When to add one: only for a change people should try now. At most one active toast at a time is recommended (the newest eligible entry wins). Keep `until` within 45 days of the entry date.
+- Fields: `toast.title.he` (up to 60 characters), `toast.body.he` (up to 220, one or two sentences saying what to do now), `toast.cta.he` (button label, up to 28) and `toast.until` (last ISO date it may show, inclusive). The button goes to the entry's `link`, which is required. Plain Hebrew text, same copy rules as entries.
+- It shows after about 1.2 s when today (viewer's local date) is between the entry date and `until`, the link is served, and the viewer has not dismissed it. It hides while the changelog panel is open. Closing, the button, and "עוד ב׳מה חדש׳" all dismiss it for good; Escape dismisses it when focus is inside.
+- Dismissal: `localStorage` key `fz-feature-toast-dismissed`, a JSON array of entry ids (newest 20 kept), read defensively and always in try/catch. Without storage it still shows and closes for the session.
+- Analytics (`trackEvent`, each with `{ entry_id }`): `feature_toast_shown`, `feature_toast_clicked`, `feature_toast_more`, `feature_toast_dismissed`.
