@@ -114,7 +114,7 @@ export function route<Id extends OperationId, B extends BodySpec | undefined = u
   if (options.sameOrigin === false && auth.kind !== 'public') throw new Error(`${operationId}: only public operations may skip the same-origin check`);
   if (operation.limit && auth.kind !== 'user' && auth.kind !== 'optionalUser') throw new Error(`${operationId}: a per-account limit needs a signed-in caller`);
 
-  return async function policyHandler(request: Request): Promise<Response> {
+  const run = async (request: Request): Promise<Response> => {
     let gate = { ok: true } as G;
     if (options.gate) {
       const gated = await options.gate(request);
@@ -184,9 +184,15 @@ export function route<Id extends OperationId, B extends BodySpec | undefined = u
       body = parsed.value;
     }
 
+    return handler({ request, user: (user ?? moderator) as RouteContext<Id, B, G>['user'], body: body as BodyOf<B>, ip, gate, operation: operationId, charge });
+  }
+
+  // Wraps the whole pipeline (gate, authentication, account state, budgets, body and handler): handlers and policy steps
+  // alike turn their own caught failures into a generic 5xx, and the final response is the one place every such failure passes.
+  return async function policyHandler(request: Request): Promise<Response> {
+    const method = request?.method?.toUpperCase() ?? 'GET';
     try {
-      const response = await handler({ request, user: (user ?? moderator) as RouteContext<Id, B, G>['user'], body: body as BodyOf<B>, ip, gate, operation: operationId, charge });
-      // Handlers turn their own caught failures into a generic 5xx. That response is the one place every such failure passes.
+      const response = await run(request);
       if (response.status >= 500) reportServerError(operationId, method, request, response.status);
       return response;
     } catch (error) {
