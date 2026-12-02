@@ -90,6 +90,19 @@ async function readBody(request: Request, spec: BodySpec, errors: ErrorBodies | 
 }
 
 /** Wraps a handler into a Next.js route handler under the registered policy of `operationId`. */
+/**
+ * One structured ERROR line per server failure, so a failing route is visible in Cloud Logging (and to a log-based alert)
+ * even when its handler swallowed the cause. Path only: the query string can carry OAuth codes and tokens.
+ */
+function reportServerError(operation: string, method: string, request: Request, status: number, error?: unknown) {
+  let path = '';
+  try { path = new URL(request.url).pathname; } catch { /* a request without a URL, as in unit tests */ }
+  console.error(JSON.stringify({
+    severity: 'ERROR', event: 'route_server_error', operation, method, path, status,
+    ...(error === undefined ? {} : { message: String((error as { message?: unknown } | null)?.message ?? error).slice(0, 200) }),
+  }));
+}
+
 export function route<Id extends OperationId, B extends BodySpec | undefined = undefined, G extends GateOk = GateOk>(
   operationId: Id,
   options: RouteOptions<B, G>,
@@ -101,7 +114,7 @@ export function route<Id extends OperationId, B extends BodySpec | undefined = u
   if (options.sameOrigin === false && auth.kind !== 'public') throw new Error(`${operationId}: only public operations may skip the same-origin check`);
   if (operation.limit && auth.kind !== 'user' && auth.kind !== 'optionalUser') throw new Error(`${operationId}: a per-account limit needs a signed-in caller`);
 
-  return async function policyHandler(request: Request): Promise<Response> {
+  const run = async (request: Request): Promise<Response> => {
     let gate = { ok: true } as G;
     if (options.gate) {
       const gated = await options.gate(request);
@@ -172,5 +185,19 @@ export function route<Id extends OperationId, B extends BodySpec | undefined = u
     }
 
     return handler({ request, user: (user ?? moderator) as RouteContext<Id, B, G>['user'], body: body as BodyOf<B>, ip, gate, operation: operationId, charge });
+  }
+
+  // Wraps the whole pipeline (gate, authentication, account state, budgets, body and handler): handlers and policy steps
+  // alike turn their own caught failures into a generic 5xx, and the final response is the one place every such failure passes.
+  return async function policyHandler(request: Request): Promise<Response> {
+    const method = request?.method?.toUpperCase() ?? 'GET';
+    try {
+      const response = await run(request);
+      if (response.status >= 500) reportServerError(operationId, method, request, response.status);
+      return response;
+    } catch (error) {
+      reportServerError(operationId, method, request, 500, error);
+      throw error;
+    }
   };
 }

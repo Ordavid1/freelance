@@ -139,6 +139,8 @@ export function ProfileStudio({ userId }: { userId: string }) {
     };
     if (resultProvider && dribbbleResult && resultMessages[dribbbleResult]) {
       setNotice(resultMessages[dribbbleResult]);
+      // The outcome of a connect is the only place a broken provider flow shows up in the browser, so report it.
+      trackEvent(dribbbleResult === 'connected' ? 'profile_source_connected' : 'profile_source_connect_failed', { provider: resultProvider, status: dribbbleResult });
       query.delete(resultProvider);
       const suffix = query.toString();
       window.history.replaceState({}, '', `${window.location.pathname}${suffix ? `?${suffix}` : ''}${window.location.hash}`);
@@ -164,7 +166,10 @@ export function ProfileStudio({ userId }: { userId: string }) {
         if (!response.ok) throw new Error(`לא הצלחנו לטעון את ייבוא ${providerLabels[provider]}. אפשר לנסות לרענן את העמוד.`);
         const data = await response.json() as { import?: SocialSource | null };
         if (data.import) setSocialSources((current) => ({ ...current, [provider]: data.import! }));
-      }).catch((error) => setNotice(error instanceof Error ? error.message : `טעינת ייבוא ${providerLabels[provider]} נכשלה.`));
+      }).catch((error) => {
+        trackEvent('profile_source_connect_failed', { provider, status: 'load-failed' });
+        setNotice(error instanceof Error ? error.message : `טעינת ייבוא ${providerLabels[provider]} נכשלה.`);
+      });
     }
   }, [userId]);
 
