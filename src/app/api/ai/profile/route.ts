@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { MAX_SOCIAL_SOURCES, STORED_SOCIAL_PROVIDERS, profileResponseSchema, profileSystemInstruction, PROFILE_PROMPT_VERSION, SOCIAL_SOURCE_PROVIDERS, validateProfileDraft, type SocialSourceProvider } from '@/lib/profile-generation';
+import { buildSourcePrompt, groundDraftLinks, groundingIndex, MAX_SOCIAL_SOURCES, STORED_SOCIAL_PROVIDERS, profileResponseSchema, profileSystemInstruction, PROFILE_PROMPT_VERSION, SOCIAL_SOURCE_PROVIDERS, validateProfileDraft, type SocialSourceProvider } from '@/lib/profile-generation';
 import { NextResponse } from 'next/server';
 import { generateWithVertex, isVertexConfigured, safePublicUrl, type VertexDiagnostics } from '@/lib/ai';
 import { firestore } from '@/lib/db/firestore';
@@ -122,21 +122,33 @@ export const POST = route('ai.profile', { body: { type: 'form', maxBytes: 256 * 
   const startedAt = Date.now();
   const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
   let diagnostics: VertexDiagnostics | undefined;
+  let linkGuard: 'skipped_pdf' | { removed: number } | undefined;
   const log = (status: string, output?: unknown) => console.info(JSON.stringify({
     severity: status === 'success' ? 'INFO' : 'WARNING', 'logging.googleapis.com/trace': trace,
     event: 'profile_generation', requestId, status, promptVersion: PROFILE_PROMPT_VERSION,
     model: process.env.VERTEX_MODEL_ID || 'gemini-3.8-flash', durationMs: Date.now() - startedAt,
     input: { documents: sourceIds.length, attachmentBytes: fileParts.map(file => Buffer.byteLength(file.data, 'base64')), urls: urls.length, socialProviders: socialSources.map(s => s.provider), sha256: hash({ sourceManifest, files: fileParts }) },
-    outputSha256: output ? hash(output) : undefined,
+    outputSha256: output ? hash(output) : undefined, linkGuard,
     vertex: diagnostics ? { ...diagnostics, urls: diagnostics.urls.map(item => ({ urlSha256: hash(item.url), status: item.status })) } : undefined,
   }));
   try {
-    const result = await generateWithVertex(`Source manifest (attachment numbers match the attached files in order):\n${JSON.stringify(sourceManifest)}\nExtract supported professional facts and synthesize the profile according to the system instructions. Cite each fact with a source id from this manifest.`, {
+    // A fresh random value per request (hashed to a fixed alphanumeric shape), so a source cannot predict its markers.
+    const boundaryToken = createHash('sha256').update(`${randomUUID()}:${requestId}`).digest('hex').slice(0, 32);
+    const result = await generateWithVertex(buildSourcePrompt(sourceManifest, boundaryToken), {
       files: fileParts, urls, systemInstruction: profileSystemInstruction,
       responseJsonSchema: profileResponseSchema([...allowedSources]), maxOutputTokens: 16384,
       onDiagnostics: value => { diagnostics = value; },
     });
-    const draft = validateProfileDraft(result, allowedSources);
+    const validated = validateProfileDraft(result, allowedSources);
+    // Links and e-mail addresses must come from a readable source. A PDF's text is only visible to the model, so its
+    // links cannot be checked here; with a PDF attached the check is skipped rather than stripping the member's own links.
+    const hasPdf = fileParts.some((file) => file.mimeType === 'application/pdf');
+    const grounded = hasPdf ? { draft: validated, removed: 0 } : groundDraftLinks(validated, groundingIndex([
+      ...socialSources.map((item) => item.sourceText), ...urls,
+      ...fileParts.filter((file) => file.mimeType === 'text/plain').map((file) => Buffer.from(file.data, 'base64').toString('utf8')),
+    ]));
+    linkGuard = hasPdf ? 'skipped_pdf' : { removed: grounded.removed };
+    const draft = grounded.draft;
     const retrieved = new Set((diagnostics?.urls || []).filter(item => item.status === 'URL_RETRIEVAL_STATUS_SUCCESS').map(item => { try { const url = new URL(item.url); url.hash = ''; return url.href; } catch { return ''; } }));
     const unavailableUrls = urls.filter(url => !retrieved.has(url));
     if (urls.length && unavailableUrls.length === urls.length && !fileParts.length && !socialSources.length) throw new Error('No requested URL was retrieved');
