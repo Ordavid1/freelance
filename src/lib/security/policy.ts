@@ -1,4 +1,5 @@
 import 'server-only';
+import { errorMessage, logFailure } from '@/lib/observability/failure-log';
 import { getCurrentUser, isSameOrigin } from '@/lib/auth/session';
 import type { AuthenticatedUser } from '@/lib/auth/session';
 import { clientIp, UNKNOWN_CLIENT } from '@/lib/security/client-ip';
@@ -89,7 +90,6 @@ async function readBody(request: Request, spec: BodySpec, errors: ErrorBodies | 
   return custom === undefined ? parsed : { ok: false, response: deny(custom, parsed.response.status) };
 }
 
-/** Wraps a handler into a Next.js route handler under the registered policy of `operationId`. */
 /**
  * One structured ERROR line per server failure, so a failing route is visible in Cloud Logging (and to a log-based alert)
  * even when its handler swallowed the cause. Path only: the query string can carry OAuth codes and tokens.
@@ -97,12 +97,10 @@ async function readBody(request: Request, spec: BodySpec, errors: ErrorBodies | 
 function reportServerError(operation: string, method: string, request: Request, status: number, error?: unknown) {
   let path = '';
   try { path = new URL(request.url).pathname; } catch { /* a request without a URL, as in unit tests */ }
-  console.error(JSON.stringify({
-    severity: 'ERROR', event: 'route_server_error', operation, method, path, status,
-    ...(error === undefined ? {} : { message: String((error as { message?: unknown } | null)?.message ?? error).slice(0, 200) }),
-  }));
+  logFailure('route_server_error', { operation, method, path, status, message: error === undefined ? undefined : errorMessage(error) });
 }
 
+/** Wraps a handler into a Next.js route handler under the registered policy of `operationId`. */
 export function route<Id extends OperationId, B extends BodySpec | undefined = undefined, G extends GateOk = GateOk>(
   operationId: Id,
   options: RouteOptions<B, G>,

@@ -143,6 +143,7 @@ export const operations = {
   'social.callback': { auth: { kind: 'user' }, account: 'active', limit: 'oauth.import' },
 
   'maintenance.uploads': scheduler('MAINTENANCE_SCHEDULER_EMAIL', '/api/maintenance/uploads', { notConfigured: { error: 'MAINTENANCE_NOT_CONFIGURED' } }),
+  'maintenance.integrations': scheduler('MAINTENANCE_SCHEDULER_EMAIL', '/api/maintenance/integrations', { notConfigured: { error: 'MAINTENANCE_NOT_CONFIGURED' } }),
   'maintenance.budget': scheduler('BUDGET_ALERT_PUSH_EMAIL', '/api/maintenance/budget'),
 
   'support.read': { auth: { kind: 'optionalUser' }, account: 'any', errors: SUPPORT },

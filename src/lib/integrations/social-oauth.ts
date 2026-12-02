@@ -4,6 +4,15 @@ import { randomBytes } from 'node:crypto';
 // Direct OAuth for the GitHub and LinkedIn profile imports. The server exchanges the authorization code once, reads the
 // member's own public profile fields with the short-lived access token, stores only those fields, and discards the token.
 
+/** A failure of the connect flow with the stage it happened in and the provider's HTTP status, so a log line says what broke. */
+export type IntegrationStage = 'config' | 'token_exchange' | 'token_response' | 'profile_fetch' | 'profile_response';
+export class IntegrationError extends Error {
+  constructor(message: string, readonly stage: IntegrationStage, readonly providerStatus?: number, readonly providerError?: string) {
+    super(message);
+    this.name = 'IntegrationError';
+  }
+}
+
 export type SocialProvider = 'github' | 'linkedin';
 export const SOCIAL_PROVIDERS: readonly SocialProvider[] = ['github', 'linkedin'];
 export const SOCIAL_STATE_TTL_SECONDS = 10 * 60;
@@ -85,7 +94,7 @@ export function socialAuthorizeUrl(provider: SocialProvider, config: SocialConfi
 
 export async function exchangeSocialCode(provider: SocialProvider, code: string): Promise<string> {
   const config = socialConfig(provider);
-  if (!config || !code || code.length > 2048) throw new Error(`${SPECS[provider].label} OAuth is not configured`);
+  if (!config || !code || code.length > 2048) throw new IntegrationError(`${SPECS[provider].label} OAuth is not configured`, 'config');
   const body = new URLSearchParams({ client_id: config.clientId, client_secret: config.clientSecret, code, redirect_uri: config.redirectUri });
   if (provider === 'linkedin') body.set('grant_type', 'authorization_code');
   const response = await fetch(SPECS[provider].tokenUrl, {
@@ -95,11 +104,12 @@ export async function exchangeSocialCode(provider: SocialProvider, code: string)
     cache: 'no-store',
     signal: AbortSignal.timeout(12_000),
   });
-  if (!response.ok) throw new Error(`${SPECS[provider].label} token exchange failed (${response.status})`);
+  if (!response.ok) throw new IntegrationError(`${SPECS[provider].label} token exchange failed (${response.status})`, 'token_exchange', response.status);
   // GitHub answers 200 with an `error` field for a bad or reused code.
   const result = await response.json().catch(() => null) as { access_token?: unknown; error?: unknown } | null;
   if (typeof result?.access_token !== 'string' || !result.access_token || result.access_token.length > 4096) {
-    throw new Error(`${SPECS[provider].label} returned no access token${typeof result?.error === 'string' ? ` (${result.error.slice(0, 80)})` : ''}`);
+    const providerError = typeof result?.error === 'string' ? result.error.slice(0, 80) : undefined;
+    throw new IntegrationError(`${SPECS[provider].label} returned no access token${providerError ? ` (${providerError})` : ''}`, 'token_response', response.status, providerError);
   }
   return result.access_token;
 }
@@ -124,9 +134,9 @@ async function providerGet(url: string, accessToken: string, headers: Record<str
     cache: 'no-store',
     signal: AbortSignal.timeout(12_000),
   });
-  if (!response.ok) throw new Error(`Profile request failed (${response.status})`);
+  if (!response.ok) throw new IntegrationError(`Profile request failed (${response.status})`, 'profile_fetch', response.status);
   const data = await response.json().catch(() => null);
-  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Profile response is invalid');
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new IntegrationError('Profile response is invalid', 'profile_response', response.status);
   return data as Record<string, unknown>;
 }
 

@@ -3,7 +3,8 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { NextResponse } from 'next/server';
 import { publicAppOrigin } from '@/lib/auth/session';
 import { firestore } from '@/lib/db/firestore';
-import { exchangeSocialCode, fetchSocialImport, socialConfig, socialStateCookie, validateSocialOAuthState, type SocialProvider } from '@/lib/integrations/social-oauth';
+import { errorMessage, logFailure } from '@/lib/observability/failure-log';
+import { exchangeSocialCode, fetchSocialImport, IntegrationError, socialConfig, socialStateCookie, validateSocialOAuthState, type SocialProvider } from '@/lib/integrations/social-oauth';
 import { route } from '@/lib/security/policy';
 import { providerOf } from '../provider';
 
@@ -25,11 +26,23 @@ export const GET = route('social.callback', { onUnauthenticated: signInRedirect 
   const params = new URL(request.url).searchParams;
 
   try {
-    if (!validateSocialOAuthState(stateCookie, params.get('state'), user.uid)) return resultRedirect(request, provider, 'state-error');
-    if (params.has('error')) return resultRedirect(request, provider, params.get('error') === 'access_denied' || params.get('error') === 'user_cancelled_authorize' ? 'denied' : 'failed');
+    if (!validateSocialOAuthState(stateCookie, params.get('state'), user.uid)) {
+      // The visitor's own browser state (expired, reused or another tab), not a platform fault: logged, not alerted.
+      logFailure('integration_oauth_rejected', { provider, reason: 'state' }, 'WARNING');
+      return resultRedirect(request, provider, 'state-error');
+    }
+    if (params.has('error')) {
+      const denied = params.get('error') === 'access_denied' || params.get('error') === 'user_cancelled_authorize';
+      // `error` is a short provider code (never the code or a token); anything but a plain refusal is the app or the provider.
+      logFailure('integration_oauth_failed', { provider, stage: 'authorize', providerError: params.get('error')?.slice(0, 80) }, denied ? 'WARNING' : 'ERROR');
+      return resultRedirect(request, provider, denied ? 'denied' : 'failed');
+    }
 
     const code = params.get('code') || '';
-    if (!code || code.length > 2048 || !socialConfig(provider)) return resultRedirect(request, provider, 'failed');
+    if (!code || code.length > 2048 || !socialConfig(provider)) {
+      logFailure('integration_oauth_failed', { provider, stage: code ? 'config' : 'authorize', reason: code ? 'unconfigured' : 'no_code' });
+      return resultRedirect(request, provider, 'failed');
+    }
     const accessToken = await exchangeSocialCode(provider, code);
     const imported = await fetchSocialImport(provider, accessToken);
     await firestore().collection('users').doc(user.uid).collection('profileSources').doc(provider).set({
@@ -39,8 +52,9 @@ export const GET = route('social.callback', { onUnauthenticated: signInRedirect 
     });
     return resultRedirect(request, provider, 'connected');
   } catch (error) {
-    // Provider status only; never the code, token or response body.
-    console.error('social oauth callback failed', { provider, error: error instanceof Error ? error.message : String(error) });
+    // Stage and provider status only; never the code, token or response body.
+    const known = error instanceof IntegrationError ? error : null;
+    logFailure('integration_oauth_failed', { provider, stage: known?.stage ?? 'store', providerStatus: known?.providerStatus, providerError: known?.providerError, message: errorMessage(error) });
     return resultRedirect(request, provider, 'failed');
   } finally {
     cookieStore.delete(socialStateCookie(provider));

@@ -361,11 +361,16 @@ export function ProfileStudio({ userId }: { userId: string }) {
       const response = await fetch('/api/ai/profile', { method: 'POST', headers: await humanCheckHeaders('ai_profile'), body: form });
       const data = await response.json();
       if (data.quota) setAiQuota(data.quota);
-      if (!response.ok) throw new Error(data.error);
+      if (!response.ok) {
+        // Quota and sign-in refusals are expected; a 5xx is the generation itself breaking, which is what to count.
+        if (response.status >= 500) trackEvent('profile_generation_failed', { status: response.status });
+        throw new Error(data.error);
+      }
       trackEvent(data.demo ? 'profile_generation_demo' : 'profile_generation_completed');
       setProfile({ ...blank, ...data, website: links.Website || '', portfolio: links.Website || '' });
       setNotice(data.demo ? 'המידע מוכן, אבל Vertex AI עדיין לא הוגדר ליצירת טיוטה.' : ['הטיוטה מוכנה לבדיקה. השלימו או תקנו כל פרט לפני שמירה.', ...(Array.isArray(data.warnings) ? data.warnings : [])].join(' '));
     } catch (error) {
+      if (!(error instanceof Error && error.message)) trackEvent('profile_generation_failed', { status: 0 });
       setNotice(error instanceof Error ? error.message : 'היצירה נכשלה.');
     } finally {
       setBusy(false);
