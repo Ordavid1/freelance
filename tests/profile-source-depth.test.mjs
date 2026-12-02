@@ -174,3 +174,21 @@ test('generation reads connected accounts from storage: the browser copy is igno
   assert.deepEqual(body.unreadableUrls, ['https://www.behance.net/someone']);
   assert.match(body.warnings[0], /behance\.net/);
 });
+
+test('upload refuses CSVs that are not allow-listed LinkedIn profile files, so private export files are never stored', async () => {
+  const route = loadModule('src/app/api/uploads/profile-source/route.ts', { stubs: {
+    'next/server': { NextResponse }, 'node:crypto': { createHash, randomUUID: () => 'id' }, 'node:zlib': zlib,
+    'firebase-admin/firestore': { FieldValue: { serverTimestamp: () => 1 } },
+    '@/lib/auth/session': { isSameOrigin: () => true, getCurrentUser: async () => ({ uid: 'u1' }) },
+    '@/lib/db/firestore': { firestore() { throw new Error('a refused upload must not reach the database'); } },
+    '@/lib/db/storage': { userUploadsBucket() { throw new Error('a refused upload must not reach storage'); } },
+    '@/lib/security/rate-limit': { enforceActionLimit: async () => null, enforceGlobalBudget: async () => null },
+    '@/lib/security/marketplace-policy': { accountWriteDenied: async () => null },
+  }, globals: { File, Buffer, TextDecoder } });
+  for (const [name, text] of [['messages.csv', MESSAGES], ['Connections.csv', 'First Name,Last Name,Email Address\nAvi,Cohen,avi@example.com\n'], ['budget.csv', 'Item,Cost\nA,1\n']]) {
+    const form = new FormData();
+    form.set('file', new File([text], name, { type: 'text/csv' }));
+    const response = await route.POST(new Request('https://example.test/api/uploads/profile-source', { method: 'POST', body: form }));
+    assert.equal(response.status, 415, name);
+  }
+});

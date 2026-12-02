@@ -33,7 +33,7 @@ const TEXT_EXTENSIONS = ['txt', 'md', 'csv'];
 /**
  * A LinkedIn data export (the ZIP, or CSVs from it) is reduced at upload time to the allow-listed profile fields,
  * stored as plain text like any other source, so the private rest of the archive is never kept.
- * Returns null for a ZIP without LinkedIn profile files; a CSV that is not from LinkedIn stays as its own text.
+ * Returns null when the ZIP or CSV holds no allow-listed LinkedIn profile data; the upload is then refused.
  */
 function convertStructuredUpload(extension: string, bytes: Buffer, name: string): Buffer | null {
   if (extension === 'zip') {
@@ -42,8 +42,10 @@ function convertStructuredUpload(extension: string, bytes: Buffer, name: string)
     const built = buildLinkedInExportText([...entries].map(([path, content]) => ({ name: path, text: content.toString('utf8') })));
     return built ? Buffer.from(built.text, 'utf8') : null;
   }
+  // CSV is accepted only as a LinkedIn profile file: an export CSV outside the allow-list (messages, connections, contact
+  // details) or any other spreadsheet is refused rather than stored raw and sent to the model.
   const built = buildLinkedInExportText([{ name, text: bytes.toString('utf8') }]);
-  return built ? Buffer.from(built.text, 'utf8') : bytes;
+  return built ? Buffer.from(built.text, 'utf8') : null;
 }
 
 function safeName(name: string) {
