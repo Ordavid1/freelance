@@ -306,9 +306,21 @@ async function refreshCard(config: SlackConfig, conversationId: string) {
 async function postFeedback(config: SlackConfig, feedbackId: string) {
   const snapshot = await firestore().collection('productFeedback').doc(feedbackId).get();
   if (!snapshot.exists) return;
+  const channel = await feedbackChannelId();
+  // Suggestions never go to the support channel: with no valid feedback channel set, the card is skipped.
+  if (!channel) return;
   const data = snapshot.data()!;
   await postMessage(config.botToken, {
-    channel: config.channelId,
-    ...feedbackCard({ id: feedbackId, kind: String(data.kind || 'feature'), author: data.author?.uid ? 'account' : 'guest', language: data.language === 'en' ? 'en' : 'he', length: typeof data.text === 'string' ? data.text.length : 0 }),
+    channel,
+    ...feedbackCard({ id: feedbackId, kind: String(data.kind || 'feature'), author: data.author?.uid ? 'account' : 'guest', language: data.language === 'en' ? 'en' : 'he', length: typeof data.text === 'string' ? data.text.length : 0, text: typeof data.text === 'string' ? data.text : '' }),
   });
+}
+
+const SLACK_CHANNEL = /^[CG][A-Z0-9]{6,}$/;
+
+/** The channel for suggestion cards: `slackChannelId` on `runtimeSwitches/feedback`, or null when unset or invalid. */
+export async function feedbackChannelId(): Promise<string | null> {
+  const snapshot = await firestore().collection('runtimeSwitches').doc('feedback').get();
+  const value = snapshot.get('slackChannelId');
+  return typeof value === 'string' && SLACK_CHANNEL.test(value.trim()) ? value.trim() : null;
 }

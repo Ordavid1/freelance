@@ -11,7 +11,7 @@ The feature is off until a person turns it on, with no deploy and no environment
 
 Off means: the document is missing, has no `enabled` field, `enabled` is anything but the boolean `true`, or Firestore cannot be read. While off the entry points are hidden and the endpoint answers 503 `FEATURE_OFF` before spending any budget. To stop it again set `enabled: false` or delete the document. Unlike `ai`, nothing in the app (budget guard included) writes this switch.
 
-Slack: the card is posted only when the support Slack console is already configured (the same `SLACK_*` and `SUPPORT_SLACK_*` settings). Without them suggestions are still stored.
+Slack: the card is posted only when the support Slack console is already configured (the same `SLACK_*` and `SUPPORT_SLACK_*` settings). Without them suggestions are still stored. The card goes to the channel in `runtimeSwitches/feedback.slackChannelId` (#feature-request), never to the support channel; with no valid id it is skipped. Since 03-12-26 (Or) it carries the suggestion text as written, but still no name, email or account id; the privacy policy says so.
 
 ## What a suggestion goes through
 

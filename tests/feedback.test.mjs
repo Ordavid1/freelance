@@ -189,8 +189,8 @@ test('limits: guests get 2 per 10 minutes, signed-in accounts 3, and the site ce
   assert.equal(Object.keys(stored()).length, 0);
 });
 
-test('the Slack card carries no email, name, account id or suggestion text, only the short id, kind and author kind', async () => {
-  setup({ slack: true });
+test('the Slack card carries the suggestion text but no email, name or account id', async () => {
+  setup({ slack: true, seed: { runtimeSwitches: { feedback: { enabled: true, slackChannelId: 'C0FEEDBACK1' } } } });
   viewer = { uid: 'user-secret-uid-123', email: 'private.person@example.net', name: 'Private Person' };
   const secretText = 'הרעיון הסודי שלי: להוסיף כפתור ייצוא ל-PDF, תתקשרו אליי 050-1234567';
   const body = payload({ text: secretText, notify: true, email: 'private.person@example.net' });
@@ -202,18 +202,33 @@ test('the Slack card carries no email, name, account id or suggestion text, only
   try { assert.equal(await processSlackJob(jobs[0][0]), 'done'); } finally { fetch.mock.restore(); }
   assert.equal(sent.length, 1);
   assert.match(sent[0].url, /chat\.postMessage$/);
-  for (const forbidden of ['private.person', 'Private Person', 'user-secret-uid-123', 'הרעיון הסודי', '050-1234567', 'example.net']) assert.equal(sent[0].body.includes(forbidden), false, `the card leaks ${forbidden}`);
+  assert.equal(JSON.parse(sent[0].body).channel, 'C0FEEDBACK1', 'cards go to the feedback channel, not support');
+  assert.ok(sent[0].body.includes('הרעיון הסודי'), 'the text is on the card');
+  for (const forbidden of ['private.person', 'Private Person', 'user-secret-uid-123', 'example.net']) assert.equal(sent[0].body.includes(forbidden), false, `the card leaks ${forbidden}`);
   assert.ok(sent[0].body.includes(body.id.slice(0, 8)), 'the short id is on the card');
   assert.ok(sent[0].body.includes('signed in'));
   assert.equal((await processSlackJob(jobs[0][0])), 'skipped', 'a finished job is not posted again');
 });
 
+test('without a valid feedback channel the card is skipped and never posted to the support channel', async () => {
+  for (const slackChannelId of [undefined, 'not-a-channel']) {
+    setup({ slack: true, seed: { runtimeSwitches: { feedback: { enabled: true, ...(slackChannelId ? { slackChannelId } : {}) } } } });
+    assert.equal((await post(payload())).status, 201);
+    const jobs = Object.entries(db.docs('supportSlackOutbox')).filter(([, job]) => job.type === 'feedback');
+    const sent = [];
+    const fetch = mock.method(globalThis, 'fetch', async (url, options) => { sent.push(String(options.body)); return Response.json({ ok: true, ts: '1.1' }); });
+    try { await processSlackJob(jobs[0][0]); } finally { fetch.mock.restore(); }
+    assert.equal(sent.length, 0, String(slackChannelId));
+  }
+});
+
 test('the card builder is pure and escapes what it prints', () => {
-  const card = feedbackCard({ id: 'abcd1234-0000-4000-8000-000000000000', kind: 'feature', author: 'guest', language: 'en', length: 42 });
+  const card = feedbackCard({ id: 'abcd1234-0000-4000-8000-000000000000', kind: 'feature', author: 'guest', language: 'en', length: 42, text: 'a <b> & c' });
   const text = JSON.stringify(card);
   assert.ok(text.includes('guest') && text.includes('42 chars') && text.includes('abcd1234'));
   assert.equal(/@|mailto|uid/i.test(text), false);
-  assert.ok(feedbackCard({ id: '<@U1>aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', kind: '<b>', author: 'account', language: 'he', length: 1 }).blocks.filter((block) => block.type !== 'header').every((block) => !JSON.stringify(block).includes('<@U1>')), 'mrkdwn parts are escaped (the header is plain_text, which Slack never parses)');
+  assert.ok(text.includes('&lt;b&gt; &amp; c'), 'the suggestion text is escaped');
+  assert.ok(feedbackCard({ id: '<@U1>aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', kind: '<b>', author: 'account', language: 'he', length: 1, text: '<@U1> hi' }).blocks.filter((block) => block.type !== 'header').every((block) => !JSON.stringify(block).includes('<@U1>')), 'mrkdwn parts are escaped (the header is plain_text, which Slack never parses)');
 });
 
 test('without Slack configured the suggestion is still stored and only the triage job is queued', async () => {
@@ -250,10 +265,10 @@ test('the support read reports whether the form may be offered', async () => {
   }
 });
 
-test('the privacy policy discloses feature suggestions, their 18-month retention and the Slack notice without content', async () => {
+test('the privacy policy discloses feature suggestions, their 18-month retention and the Slack notice with the text', async () => {
   const { readFileSync } = await import('node:fs');
   const privacy = readFileSync(new URL('../src/app/privacy/page.tsx', import.meta.url), 'utf8');
   assert.equal(privacy.split('<strong>הצעות לשיפור האתר.</strong>').length - 1, 1);
   assert.ok(privacy.includes('עד 18 חודשים'));
-  assert.ok(privacy.includes('בלי תוכן ההצעה ובלי פרטים מזהים, נשלחת לצוות דרך Slack'));
+  assert.ok(privacy.includes('וכוללת את תוכן ההצעה כפי שנכתב, בלי שם, כתובת מייל או מזהה חשבון'));
 });
