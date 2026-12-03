@@ -95,7 +95,7 @@ export function llmsTxt(facts: MembershipFacts = membershipFacts(), served: Read
     `- [Sitemap](${absoluteUrl('/sitemap.xml')}): Every indexable URL, with last-modified dates where they are known.`,
     `- [Full text](${absoluteUrl('/llms-full.txt')}): Facts, FAQ, category summaries, skills and guides in one markdown document.`,
     `- [Crawler rules](${absoluteUrl('/robots.txt')}): Which crawlers may fetch what.`,
-    ...(served.has('mcp') ? [`- [MCP server](${absoluteUrl('/mcp')}): Remote MCP server over streamable HTTP, read-only and without sign-in: open projects, categories, skills, guides, platform facts and agency pages.`] : []),
+    ...(served.has('mcp') ? [`- [MCP server](${absoluteUrl('/mcp')}): Remote MCP server over streamable HTTP, read-only, for signed-in users with an active trial or membership (OAuth): open projects, categories, skills, guides, platform facts and agency pages.`] : []),
   ].join('\n')}`);
   return `${blocks.join('\n\n')}\n`;
 }

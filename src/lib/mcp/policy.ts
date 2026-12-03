@@ -2,6 +2,10 @@ import 'server-only';
 import { enforceOperationBudgets } from '@/lib/security/budgets';
 import { operationFor } from '@/lib/security/operations';
 import type { OperationId } from '@/lib/security/operations';
+import { loggedUserId } from '@/lib/oauth/crypto';
+
+/** The two identity fields of every MCP log line: the salted hash of the uid (never the uid or the email) and the OAuth client id. */
+export const callerIdentity = (caller: { user: McpUser }) => ({ uid_hash: loggedUserId(caller.user.uid), client_id: caller.user.clientId });
 
 // The MCP adapter of the operation registry (security/operations.ts), the counterpart of `route()` in security/policy.ts.
 // A tool cannot exist without a registry entry:
@@ -9,12 +13,16 @@ import type { OperationId } from '@/lib/security/operations';
 //   export const searchProjects = defineTool({ name: 'search_projects', operation: 'project.list', run: async (input: Input, caller) => { ... } });
 //
 // Definition time refuses an operation this endpoint cannot authorise yet. At call time, before the handler runs, it
-// applies the same budget step as the HTTP adapter (burst limit, then Firestore budgets) for an anonymous caller.
+// applies the same budget step as the HTTP adapter (burst limit, then Firestore budgets) for the signed-in caller.
 // A tool never sees a Request: it gets a typed caller and returns data, and a failure becomes a generic message.
-// Phase 2 (OAuth) adds signed-in callers here; until then only operations an anonymous caller may use can be tools.
+// Every caller is a signed-in Freelance Place user with an active trial or membership (src/lib/oauth/mcp-auth.ts): the
+// endpoint authenticates before a tool can run. The tools themselves still read public data only, so only operations that
+// need no identity of their own can be tools.
 
+/** The signed-in user behind the access token, and the OAuth client the token was issued to. */
+export type McpUser = { uid: string; clientId: string };
 /** Who is calling. `ip` is the normalised client address from `clientIp(request)` (security/client-ip.ts). */
-export type McpCaller = { ip: string; user: null };
+export type McpCaller = { ip: string; user: McpUser };
 
 export type McpOutcome<T> = { ok: true; data: T } | { ok: false; error: string; retryAfter?: number };
 
@@ -66,7 +74,7 @@ export function defineTool<Id extends OperationId, I, O>(definition: {
       const started = Date.now();
       let outcome: ToolOutcome = 'ok';
       try {
-        const denied = await enforceOperationBudgets(operation, null, caller.ip);
+        const denied = await enforceOperationBudgets(operation, caller.user, caller.ip);
         if (denied) {
           outcome = 'denied';
           return { ok: false, ...denial(denied) };
@@ -77,8 +85,8 @@ export function defineTool<Id extends OperationId, I, O>(definition: {
         console.error(JSON.stringify({ event: 'mcp_tool_error', severity: 'ERROR', tool: name, operation: id, error: errorName(error) }));
         return { ok: false, error: MCP_GENERIC_ERROR };
       } finally {
-        // One line per call; no address and no arguments.
-        console.info(JSON.stringify({ event: 'mcp_tool_call', severity: 'INFO', tool: name, operation: id, outcome, ms: Date.now() - started }));
+        // One line per call; no address, no arguments, no uid and no email: the user is a salted hash a usage board can count.
+        console.info(JSON.stringify({ event: 'mcp_tool_call', severity: 'INFO', tool: name, operation: id, outcome, ms: Date.now() - started, ...callerIdentity(caller) }));
       }
     },
   };

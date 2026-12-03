@@ -1,19 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import { loadModule } from './helpers/load-ts.mjs';
+
+const nodeRequire = createRequire(import.meta.url);
 
 // The MCP adapter of the operation registry (src/lib/mcp/policy.ts), over the real registry and a recording budget step.
 function setup({ denial = null, budgetThrows = false } = {}) {
   const calls = [];
   const registry = loadModule('src/lib/security/operations.ts', { stubs: { '@/lib/headhunters/messages': { HEADHUNTER_API_ERRORS: { SIGN_IN: 's', FORBIDDEN: 'f' } } } });
   const mcp = loadModule('src/lib/mcp/policy.ts', { stubs: {
+    'node:crypto': nodeRequire('node:crypto'),
     '@/lib/security/operations': registry,
     '@/lib/security/budgets': { enforceOperationBudgets: async (operation, user, ip) => { calls.push({ operation, user, ip }); if (budgetThrows) throw new Error('boom'); return denial; } },
   } });
   return { mcp, calls, registry };
 }
 const plain = value => JSON.parse(JSON.stringify(value));
-const caller = { ip: '203.0.113.9', user: null };
+const caller = { ip: '203.0.113.9', user: { uid: 'uid-secret-1', clientId: 'mcp_client_one' } };
 
 function capture() {
   const lines = { info: [], error: [] };
@@ -45,7 +49,7 @@ test('every registry operation is classified: only identity-free ones can become
   }
 });
 
-test('a call spends the operation budgets as an anonymous caller at the caller address, then runs the handler', async () => {
+test('a call spends the operation budgets as the signed-in caller at the caller address, then runs the handler', async () => {
   const { mcp, calls, registry } = setup();
   const seen = [];
   const tool = mcp.defineTool({ name: 'search_projects', operation: 'project.list', run: async (input, who) => { seen.push([input, who]); return { found: 2 }; } });
@@ -57,7 +61,7 @@ test('a call spends the operation budgets as an anonymous caller at the caller a
   assert.deepEqual(plain(seen), [[{ q: 'x' }, caller]]);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].operation, registry.operations['project.list']);
-  assert.equal(calls[0].user, null);
+  assert.deepEqual(plain(calls[0].user), plain(caller.user));
   assert.equal(calls[0].ip, '203.0.113.9');
 });
 
@@ -123,18 +127,29 @@ test('a failing budget step is a generic error too, never an unmetered call', as
   assert.equal(ran, false);
 });
 
-test('every call logs exactly one line with tool, operation, outcome and duration, and no address or arguments', async () => {
+test('every call logs exactly one line with tool, operation, outcome, duration and the caller as a salted hash and a client id, and no address, uid or arguments', async () => {
   const { mcp } = setup();
   const ok = mcp.defineTool({ name: 'list_agencies', operation: 'agency.list', run: async () => ({ secret: 'payload' }) });
   const out = capture();
   try {
-    await ok.call({ query: 'private-query' }, { ip: '198.51.100.77', user: null });
+    await ok.call({ query: 'private-query' }, { ip: '198.51.100.77', user: caller.user });
     assert.equal(out.lines.info.length, 1);
     const [line] = out.lines.info;
-    assert.deepEqual(Object.keys(line).sort(), ['event', 'ms', 'operation', 'outcome', 'severity', 'tool']);
-    assert.deepEqual({ ...line, ms: 0 }, { event: 'mcp_tool_call', severity: 'INFO', tool: 'list_agencies', operation: 'agency.list', outcome: 'ok', ms: 0 });
+    assert.deepEqual(Object.keys(line).sort(), ['client_id', 'event', 'ms', 'operation', 'outcome', 'severity', 'tool', 'uid_hash']);
+    assert.deepEqual({ ...line, ms: 0, uid_hash: 'h' }, { event: 'mcp_tool_call', severity: 'INFO', tool: 'list_agencies', operation: 'agency.list', outcome: 'ok', ms: 0, client_id: 'mcp_client_one', uid_hash: 'h' });
+    assert.match(line.uid_hash, /^[0-9a-f]{16}$/);
     assert.ok(Number.isFinite(line.ms) && line.ms >= 0);
     const text = JSON.stringify(out.lines);
-    assert.equal(text.includes('198.51.100.77') || text.includes('private-query') || text.includes('payload'), false);
+    assert.equal(text.includes('198.51.100.77') || text.includes('private-query') || text.includes('payload') || text.includes('uid-secret-1'), false);
   } finally { out.restore(); }
+});
+
+test('the logged user is stable per uid, differs between uids, depends on the salt, and never contains the uid', () => {
+  const hashOf = (uid, env = {}) => loadModule('src/lib/oauth/crypto.ts', { env, stubs: { 'node:crypto': nodeRequire('node:crypto') } }).loggedUserId(uid);
+  const salted = hashOf('uid-1', { MCP_LOG_SALT: 'salt-a' });
+  assert.equal(salted, hashOf('uid-1', { MCP_LOG_SALT: 'salt-a' }));
+  assert.notEqual(salted, hashOf('uid-2', { MCP_LOG_SALT: 'salt-a' }));
+  assert.notEqual(salted, hashOf('uid-1', { MCP_LOG_SALT: 'salt-b' }));
+  assert.notEqual(salted, hashOf('uid-1'), 'the configured salt changes the hash');
+  assert.equal(salted.includes('uid-1'), false);
 });

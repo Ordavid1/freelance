@@ -1,12 +1,14 @@
-import { serveMcp } from '@/lib/mcp/transport';
+import { authenticateMcp } from '@/lib/oauth/mcp-auth';
+import { logMcpRequest, serveMcp } from '@/lib/mcp/transport';
 import { operationFor } from '@/lib/security/operations';
 import { route, type GateResult, type GateOk } from '@/lib/security/policy';
 import { featureEnabled } from '@/lib/security/runtime-switch';
 import { SITE_URL } from '@/lib/seo/site';
 
-// The public MCP endpoint (src/lib/mcp): stateless streamable HTTP, JSON responses, POST only. GET and DELETE fall through to
+// The MCP endpoint (src/lib/mcp): stateless streamable HTTP, JSON responses, POST only. GET and DELETE fall through to
 // Next.js's 405, which the MCP specification allows for a server that sends no server-initiated stream. A JSON-RPC batch
 // (an array) is refused by the body reader; the JSON-RPC error bodies of every denial are declared on the registry entry.
+// Every request needs an OAuth access token of a signed-in user whose trial or membership is active (src/lib/oauth/mcp-auth.ts).
 export const dynamic = 'force-dynamic';
 
 const refusal = (body: unknown, status: number) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -21,5 +23,14 @@ async function gate(request: Request): Promise<GateResult<GateOk>> {
   return { ok: true };
 }
 
-export const POST = route('mcp.transport', { sameOrigin: false, gate, body: { type: 'json', maxBytes: 64_000 } },
-  ({ request, body, ip }) => serveMcp(request, body, { ip, user: null }));
+// The adapter has applied the switch, the origin rule and the per-address burst limit and read the body; the token is checked
+// here, so an unauthenticated flood is stopped by the burst limit before it can cost a Firestore read.
+export const POST = route('mcp.transport', { sameOrigin: false, gate, body: { type: 'json', maxBytes: 64_000 } }, async ({ request, body, ip }) => {
+  const started = Date.now();
+  const auth = await authenticateMcp(request);
+  if (!auth.ok) {
+    logMcpRequest(body, auth.response.status, started, auth.user);
+    return auth.response;
+  }
+  return serveMcp(request, body, { ip, user: auth.user });
+});

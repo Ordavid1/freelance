@@ -12,7 +12,8 @@ const isSpecialDirectory = (name) => /^[([@_]/.test(name) && !name.startsWith('_
 test('every top-level route, metadata file and public asset is a reserved handle', () => {
   const stems = new Set();
   for (const entry of readdirSync(path.join(projectRoot, 'src/app'), { withFileTypes: true })) {
-    if (entry.isDirectory() && !isSpecialDirectory(entry.name) && !/^\[/.test(entry.name)) stems.add(stem(entry.name));
+    // `.well-known` is served at the top level too, but no handle can start with a dot (HANDLE_PATTERN), so it can never collide.
+    if (entry.isDirectory() && !isSpecialDirectory(entry.name) && !/^\[/.test(entry.name) && !entry.name.startsWith('.')) stems.add(stem(entry.name));
     if (entry.isFile() && METADATA.test(entry.name)) stems.add(stem(entry.name));
   }
   for (const entry of readdirSync(path.join(projectRoot, 'public'))) stems.add(stem(entry));
