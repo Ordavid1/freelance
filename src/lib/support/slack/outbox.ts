@@ -312,7 +312,7 @@ async function postFeedback(config: SlackConfig, feedbackId: string) {
   const data = snapshot.data()!;
   await postMessage(config.botToken, {
     channel,
-    ...feedbackCard({ id: feedbackId, kind: String(data.kind || 'feature'), author: data.author?.uid ? 'account' : 'guest', language: data.language === 'en' ? 'en' : 'he', length: typeof data.text === 'string' ? data.text.length : 0 }),
+    ...feedbackCard({ id: feedbackId, kind: String(data.kind || 'feature'), author: data.author?.uid ? 'account' : 'guest', language: data.language === 'en' ? 'en' : 'he', length: typeof data.text === 'string' ? data.text.length : 0, text: typeof data.text === 'string' ? data.text : '' }),
   });
 }
 

@@ -76,11 +76,11 @@ export function parentCard(card: ConversationCard): { text: string; blocks: unkn
   return { text: `${label} ${escapeSlack(card.name)}`, blocks };
 }
 
-export type FeedbackCard = { id: string; kind: string; author: 'account' | 'guest'; language: 'he' | 'en'; length: number };
+export type FeedbackCard = { id: string; kind: string; author: 'account' | 'guest'; language: 'he' | 'en'; length: number; text: string };
 
 /**
- * Announces a feature suggestion to the team. Deliberately carries NO suggestion text, email, name or account id (plan 5.5):
- * the people who triage read the text in the private `productFeedback` collection, under the short id shown here.
+ * Announces a feature suggestion to the team with the suggestion text as written (Or, 03-12-26; disclosed in the privacy
+ * policy). It still carries NO email, name or account id.
  */
 export function feedbackCard(card: FeedbackCard): { text: string; blocks: unknown[] } {
   const short = escapeSlack(card.id.slice(0, 8));
@@ -95,7 +95,8 @@ export function feedbackCard(card: FeedbackCard): { text: string; blocks: unknow
         { type: 'mrkdwn', text: `*Language*\n${escapeSlack(card.language)}` },
         { type: 'mrkdwn', text: `*Length*\n${Math.max(0, Math.round(card.length))} chars` },
       ] },
-      context(`Read it in Firestore: \`productFeedback/${escapeSlack(card.id)}\` (private; the text is not copied here).`),
+      section(quote(card.text)),
+      context(`Firestore: \`productFeedback/${escapeSlack(card.id)}\``),
     ],
   };
 }
