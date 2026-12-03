@@ -52,6 +52,22 @@ resource "google_secret_manager_secret_iam_member" "runtime_nango" {
   member     = "serviceAccount:${google_service_account.account["runtime"].email}"
   depends_on = [google_project_service.api]
 }
+resource "google_secret_manager_secret_iam_member" "runtime_github" {
+  count      = var.github_client_secret_name == null ? 0 : 1
+  project    = var.project_id
+  secret_id  = var.github_client_secret_name
+  role       = "roles/secretmanager.secretAccessor"
+  member     = "serviceAccount:${google_service_account.account["runtime"].email}"
+  depends_on = [google_project_service.api]
+}
+resource "google_secret_manager_secret_iam_member" "runtime_linkedin" {
+  count      = var.linkedin_client_secret_name == null ? 0 : 1
+  project    = var.project_id
+  secret_id  = var.linkedin_client_secret_name
+  role       = "roles/secretmanager.secretAccessor"
+  member     = "serviceAccount:${google_service_account.account["runtime"].email}"
+  depends_on = [google_project_service.api]
+}
 resource "google_secret_manager_secret_iam_member" "runtime_dribbble" {
   count      = var.dribbble_client_secret_name == null ? 0 : 1
   project    = var.project_id
@@ -487,6 +503,46 @@ resource "google_cloud_run_v2_service" "engine" {
         }
       }
       env {
+        name  = "GITHUB_CLIENT_ID"
+        value = var.github_client_id == null ? "" : var.github_client_id
+      }
+      env {
+        name  = "GITHUB_REDIRECT_URI"
+        value = coalesce(var.github_redirect_uri, "https://${var.canonical_domain}/api/integrations/github/callback")
+      }
+      dynamic "env" {
+        for_each = var.github_client_secret_name == null ? [] : [var.github_client_secret_name]
+        content {
+          name = "GITHUB_CLIENT_SECRET"
+          value_source {
+            secret_key_ref {
+              secret  = env.value
+              version = var.github_client_secret_version
+            }
+          }
+        }
+      }
+      env {
+        name  = "LINKEDIN_CLIENT_ID"
+        value = var.linkedin_client_id == null ? "" : var.linkedin_client_id
+      }
+      env {
+        name  = "LINKEDIN_REDIRECT_URI"
+        value = coalesce(var.linkedin_redirect_uri, "https://${var.canonical_domain}/api/integrations/linkedin/callback")
+      }
+      dynamic "env" {
+        for_each = var.linkedin_client_secret_name == null ? [] : [var.linkedin_client_secret_name]
+        content {
+          name = "LINKEDIN_CLIENT_SECRET"
+          value_source {
+            secret_key_ref {
+              secret  = env.value
+              version = var.linkedin_client_secret_version
+            }
+          }
+        }
+      }
+      env {
         name  = "BILLING_ENABLED"
         value = tostring(var.billing_enabled)
       }
@@ -582,7 +638,7 @@ resource "google_cloud_run_v2_service" "engine" {
     }
     ignore_changes = [template[0].containers[0].image, client, client_version]
   }
-  depends_on = [google_project_service.api, google_secret_manager_secret_iam_member.runtime_nango, google_secret_manager_secret_iam_member.runtime_dribbble, google_secret_manager_secret_iam_member.runtime_cardcom, google_secret_manager_secret_iam_member.runtime_resend, google_secret_manager_secret_iam_member.runtime_slack, google_kms_crypto_key_iam_member.runtime_cardcom_tokens]
+  depends_on = [google_project_service.api, google_secret_manager_secret_iam_member.runtime_nango, google_secret_manager_secret_iam_member.runtime_dribbble, google_secret_manager_secret_iam_member.runtime_github, google_secret_manager_secret_iam_member.runtime_linkedin, google_secret_manager_secret_iam_member.runtime_cardcom, google_secret_manager_secret_iam_member.runtime_resend, google_secret_manager_secret_iam_member.runtime_slack, google_kms_crypto_key_iam_member.runtime_cardcom_tokens]
 }
 resource "google_cloud_run_v2_service_iam_member" "public_web_invoker" {
   count    = var.engine_image == null ? 0 : 1

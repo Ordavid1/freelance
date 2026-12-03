@@ -19,6 +19,8 @@ import { headers } from 'next/headers';
 import { humanCheckSiteKey } from '@/lib/security/human-check';
 import { Analytics } from '@/components/analytics';
 import { ExtensionAnnouncement } from '@/components/extension-announcement';
+import { FeatureToast } from '@/components/feature-toast';
+import { ToastStack } from '@/components/toast-stack';
 
 const heebo = Heebo({ subsets: ['hebrew', 'latin'], variable: '--font-heebo', display: 'swap' });
 const space = Space_Grotesk({ subsets: ['latin'], variable: '--font-space', display: 'swap' });
@@ -39,5 +41,5 @@ export const metadata: Metadata = {
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const [requestHeaders, unservedLinks] = await Promise.all([headers(), unservedChangelogLinks()]);
   const nonce = requestHeaders.get('x-nonce') || undefined;
-  return <html lang="he" dir="rtl" className={`${heebo.variable} ${space.variable}`}><body>{humanCheckSiteKey() ? <meta name="human-check-site-key" content={humanCheckSiteKey()} /> : null}<Analytics /><ExtensionAnnouncement /><Script nonce={nonce} id="google-tag-init" strategy="afterInteractive">{`window.dataLayer = window.dataLayer || []; function gtag(){window.dataLayer.push(arguments);} gtag('js', new Date()); gtag('config', 'G-CM5KEE7G13', {send_page_view: false});`}</Script><Script nonce={nonce} src="https://www.googletagmanager.com/gtag/js?id=G-CM5KEE7G13" strategy="afterInteractive" /><StructuredData data={siteGraph()} /><SupportChatProvider contactEmail={supportContactEmail()}><ChangelogProvider unservedLinks={unservedLinks}>{children}<SiteFooter /></ChangelogProvider></SupportChatProvider></body></html>;
+  return <html lang="he" dir="rtl" className={`${heebo.variable} ${space.variable}`}><body>{humanCheckSiteKey() ? <meta name="human-check-site-key" content={humanCheckSiteKey()} /> : null}<Analytics /><Script nonce={nonce} id="google-tag-init" strategy="afterInteractive">{`window.dataLayer = window.dataLayer || []; function gtag(){window.dataLayer.push(arguments);} gtag('js', new Date()); gtag('config', 'G-CM5KEE7G13', {send_page_view: false});`}</Script><Script nonce={nonce} src="https://www.googletagmanager.com/gtag/js?id=G-CM5KEE7G13" strategy="afterInteractive" /><StructuredData data={siteGraph()} /><SupportChatProvider contactEmail={supportContactEmail()}><ChangelogProvider unservedLinks={unservedLinks}>{children}<SiteFooter /><ToastStack><FeatureToast /><ExtensionAnnouncement /></ToastStack></ChangelogProvider></SupportChatProvider></body></html>;
 }

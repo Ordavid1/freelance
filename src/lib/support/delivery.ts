@@ -7,6 +7,7 @@ import { mailbox, type SupportConfig } from '@/lib/support/config';
 import { SupportError } from '@/lib/support/http';
 import { SUPPORT_MAX_TEXT } from '@/lib/support/shared';
 import { digest } from '@/lib/support/service';
+import { FOLLOWUP_DELAY_MS } from '@/lib/support/followup';
 import { enqueueSlackJobs, kickSlackJobs } from '@/lib/support/slack/outbox';
 import { supportSlackConfig } from '@/lib/support/slack/config';
 
@@ -52,7 +53,8 @@ export async function deliverAgentReply(config: SupportConfig, conversationId: s
     if (isEmail) return { duplicate: false, data, jobIds: [] as string[] };
     tx.set(ref, { updatedAt: now, status: 'waiting_on_customer' }, { merge: true });
     // Refresh the Slack card so it shows "waiting on customer". Keyed by the message, so a retry cannot queue twice.
-    return { duplicate: false, data, jobIds: slack ? enqueueSlackJobs(tx, conversationId, docId, ['card']) : [] };
+    // The follow-up job is due in 30 minutes; the card refresh runs now.
+    return { duplicate: false, data, jobIds: slack ? [...enqueueSlackJobs(tx, conversationId, docId, ['card']), ...enqueueSlackJobs(tx, conversationId, docId, ['followup'], FOLLOWUP_DELAY_MS)] : [] };
   });
   if (outcome.duplicate) return { delivered: true, duplicate: true };
   if (outcome.data.channel !== 'email') {

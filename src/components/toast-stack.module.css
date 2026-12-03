@@ -1,0 +1,20 @@
+/* The padding gives the card shadows room inside the scroll box, so overflow never clips them into a visible strip. */
+.stack { position: fixed; z-index: 59; left: max(4px, calc(env(safe-area-inset-left) - 20px)); right: auto; bottom: max(4px, calc(env(safe-area-inset-bottom) - 20px)); box-sizing: border-box; display: flex; flex-direction: column; gap: 12px; padding: 20px; width: 420px; max-width: calc(100vw - 8px); max-height: calc(100dvh - 8px); overflow-y: auto; overscroll-behavior: contain; pointer-events: none; }
+.stack:empty, .stack:not(:has(*)) { display: none; }
+.toast { position: relative; flex: none; box-sizing: border-box; padding: 18px 20px 16px; border: 1px solid #ffffff24; border-radius: 18px; color: #fff; background: #151719; box-shadow: 0 6px 16px #15171933, 0 1px 4px #15171926; font-family: var(--font-hebrew); font-size: 14px; line-height: 1.55; text-align: start; pointer-events: auto; animation: toast-in .4s cubic-bezier(.2,.7,.3,1) both; }
+.kind { display: inline-block; margin: 0 0 8px; padding: 1px 9px 2px; border-radius: 999px; background: #ceef00; color: #151719; font-size: 12px; font-weight: 700; line-height: 1.6; }
+.title { display: block; margin: 0 0 4px; padding-inline-end: 28px; font-size: 16px; font-weight: 700; line-height: 1.4; }
+.body { margin: 0 0 14px; color: #e3e6dc; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.cta { display: inline-flex; align-items: center; justify-content: center; min-height: 38px; padding: 0 16px; border-radius: 999px; background: #ceef00; color: #151719; font-weight: 700; text-decoration: none; }
+.cta:hover { background: #dbf84a; }
+.more { padding: 6px 2px; border: 0; background: none; color: #ceef00; font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.more:hover { color: #fff; }
+.close { position: absolute; top: 10px; inset-inline-end: 10px; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: #ffffff14; color: #fff; font-size: 20px; line-height: 1; cursor: pointer; }
+.close:hover { background: #ffffff2e; }
+.cta:focus-visible, .more:focus-visible, .close:focus-visible { outline: 2px solid #ceef00; outline-offset: 3px; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@media (max-width: 759px) {
+  .stack { left: env(safe-area-inset-left); right: env(safe-area-inset-right); bottom: env(safe-area-inset-bottom); padding: 12px; width: auto; max-width: none; max-height: 100dvh; }
+}
+@media (prefers-reduced-motion: reduce) { .toast { animation: none; } }

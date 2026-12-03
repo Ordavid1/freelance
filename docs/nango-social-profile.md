@@ -16,7 +16,7 @@ The profile editor uses Nango Connect for user authorization. Google/Firebase si
 - Nango's Connect UI performs OAuth in the browser.
 - Server routes list only connections tagged to that Firebase UID and verify ownership before making provider requests.
 - GitHub imports fields from the user's `/user` profile endpoint: name, username, bio, company, location, blog and profile URL. It does not request repositories or code.
-- LinkedIn imports name, profile URL, headline and email when those values are returned by its OpenID Connect userinfo endpoint and approved scopes.
+- LinkedIn imports name, profile URL and headline when those values are returned by its OpenID Connect userinfo endpoint and approved scopes.
 - Connected imports reload when the profile editor opens. They are sent to Vertex when the user selects Create profile with AI, beside the processing notice; there is no separate checkbox.
 
 ## Environment values

@@ -1,10 +1,11 @@
 // Product allowance of the AI profile builder (pure module: no server imports, shared by the route, the UI and tests).
-// This is a plan feature, separate from the abuse budgets in lib/security/rate-limit.ts: a free account gets one
-// generation for good, a paying member gets a few every month.
+// This is a plan feature, separate from the abuse budgets in lib/security/rate-limit.ts: a free account gets a few
+// generations for good, a paying member gets more every month. Change the two numbers below and the route, the UI
+// and the copy all follow.
 import type { MembershipAccess } from './state.ts';
 
-export const AI_PROFILE_FREE_TOTAL = 1;
-export const AI_PROFILE_PAID_PER_MONTH = 3;
+export const AI_PROFILE_FREE_TOTAL = 3;
+export const AI_PROFILE_PAID_PER_MONTH = 10;
 /** Months are counted in Israel time, the product's market. */
 export const AI_QUOTA_TIME_ZONE = 'Asia/Jerusalem';
 
@@ -38,17 +39,17 @@ export function aiProfileQuota(access: Pick<MembershipAccess, 'state'>, usage: P
 
 export const AI_PROFILE_LIMIT_CODE = 'AI_PROFILE_LIMIT';
 
-/** Hebrew copy of the "no generations left" notice, by plan. */
+/** Hebrew copy of the "no generations left" notice, by plan. The numbers always come from the constants above. */
 export function aiProfileLimitMessage(quota: AiProfileQuota): string {
   return quota.plan === 'paid'
     ? `השתמשתם בכל ${quota.limit} יצירות הפרופיל בעזרת AI של החודש. החודש הבא הן יתחדשו. אפשר להמשיך לערוך את הפרופיל ידנית.`
-    : `יצירת פרופיל בעזרת AI כלולה פעם אחת בחשבון חינמי, והיא כבר נוצלה. חברים משלמים יכולים ליצור ${AI_PROFILE_PAID_PER_MONTH} פעמים בחודש. אפשר להמשיך לערוך את הפרופיל ידנית.`;
+    : `חשבון חינמי כולל ${AI_PROFILE_FREE_TOTAL} יצירות פרופיל בעזרת AI, וכולן כבר נוצלו. חברים משלמים יכולים ליצור עד ${AI_PROFILE_PAID_PER_MONTH} פעמים בחודש. אפשר להמשיך לערוך את הפרופיל ידנית.`;
 }
 
 /** The short line under the button. */
 export function aiProfileQuotaLabel(quota: AiProfileQuota): string {
-  if (quota.remaining === 0) return quota.plan === 'paid' ? 'נוצלו כל היצירות של החודש' : 'היצירה החינמית נוצלה';
+  if (quota.remaining === 0) return quota.plan === 'paid' ? 'נוצלו כל היצירות של החודש' : 'היצירות החינמיות נוצלו';
   return quota.plan === 'paid'
     ? `נותרו ${quota.remaining} מתוך ${quota.limit} יצירות החודש`
-    : 'יצירה אחת בחינם בחשבון חינמי';
+    : `נותרו ${quota.remaining} מתוך ${quota.limit} יצירות בחינם בחשבון חינמי`;
 }

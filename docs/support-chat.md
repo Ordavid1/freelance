@@ -70,6 +70,10 @@ When Slack is configured, `#support` is the agent console. Site chat and mail to
 ### Flow
 
 1. **Customer message.** A chat message or a new human email creates or updates the Firestore conversation (`channel: 'chat' | 'email'`) and queues outbox jobs. The first message posts the parent card (name, email, page or subject, status, conversation id). Each visitor message is posted in the thread, mentioning the agent allowlist.
+AI drafts: every customer message gets a draft job. The draft is a template for the agent and is never sent by itself. When the model flags the conversation as needing a human, the draft is a short holding reply and the card shows the warning. The model is called once per job run; the outbox retries the whole job with backoff (inside its own lease, and charged to the site-wide AI budget each time). If a draft cannot be produced after all retries (or AI is off or over budget), the thread gets a "No AI draft" notice with a coarse reason (the notice itself is retried until Slack accepts it), and the failure is logged as `support_triage_failed` / `support_slack_job_failed` with a `kind` or `code` only (no customer text).
+
+**Follow-up email.** When an agent reply to a *chat* goes unanswered for 30 minutes, the customer gets one friendly reminder email (Hebrew or English, matching the reply) that invites them back to the chat. It deliberately contains none of the conversation, because the address is typed by the visitor and unverified. It is sent at most once per silence (a new customer message re-arms it), never for closed chats or email tickets, and replies to it land in the support inbox. It is a `followup` outbox job due 30 minutes after the reply and runs on the same 1-minute dispatch job.
+
 2. **Agent reply.** A message in the thread from an allowlisted agent is delivered to the customer by the conversation's channel. Chat replies appear in the widget. Email replies are sent from `SUPPORT_FROM_EMAIL` to the customer, threaded under their message. The agent gets ✅ on success, or ⚠️ and an ephemeral note on failure.
 3. **Internal notes.** A message starting with `//` or `note:` is never delivered. It gets 🔒 instead.
 4. **Non-agents** who post in the thread get an ephemeral notice; nothing is delivered.
@@ -93,6 +97,7 @@ Slack work is queued in `supportSlackOutbox` with deterministic job ids, so a re
 | `SUPPORT_SLACK_AGENT_IDS` | Env (`support_slack_agent_ids`) | Comma-separated Slack member ids, `U…` or `W…`. Only these users can reply to customers, send drafts or close conversations. |
 | `SUPPORT_SLACK_SCHEDULER_EMAIL` | Env (set by Terraform) | Service account `freelance-support-slack` that may call the dispatch route. |
 | `SUPPORT_SLACK` | Kill switch | `off`, `false`, `0` or `disabled` turns Slack off. Routes then return 503 and chat falls back to email only. Unset means on, provided the configuration is valid. |
+| `SUPPORT_FOLLOWUP` | Kill switch | `off`, `false`, `0` or `disabled` stops the 30-minute follow-up email (below). Unset means on. `FOLLOWUP_PER_HOUR` (default 50) caps follow-ups site-wide. |
 | `SUPPORT_EMAIL_NOTIFY` | Kill switch | Only with Slack configured. `off` stops the per-message notification email to customer@, so Slack is the only notice. Unset means on (dual-run). |
 
 Slack stays off unless the token, signing secret, channel id and at least one agent id are all valid.

@@ -146,12 +146,13 @@ export const operations = {
   'import.xplace.project': { auth: { kind: 'user' }, account: 'active', limit: 'import.xplace', globalBudget: 'import.xplace', errors: signIn('יש להתחבר כדי לייבא פרויקט.') },
   'import.xplace.ingest': { auth: { kind: 'user' }, account: 'active', limit: 'import.xplace.ingest', errors: signIn('יש להתחבר כדי לייבא מ־XPlace.') },
 
-  'nango.connections.list': { auth: { kind: 'user' }, account: 'any', errors: signIn('יש להתחבר כדי לצפות בחיבורים.') },
-  'nango.connections.delete': { auth: { kind: 'user' }, account: 'any', errors: signIn('יש להתחבר כדי לנתק חיבור.') },
-  'nango.session': { auth: { kind: 'user' }, account: 'active', limit: 'oauth.session', errors: signIn('יש להתחבר כדי לחבר חשבון.') },
-  'nango.import': { auth: { kind: 'user' }, account: 'active', limit: 'oauth.import', errors: signIn('יש להתחבר כדי לייבא פרופיל.') },
+  'social.read': { auth: { kind: 'user' }, account: 'any', errors: signIn('יש להתחבר כדי לצפות בייבוא הפרופיל.') },
+  'social.disconnect': { auth: { kind: 'user' }, account: 'any', errors: signIn('יש להתחבר כדי להסיר ייבוא פרופיל.') },
+  'social.connect': { auth: { kind: 'user' }, account: 'active', limit: 'oauth.session' },
+  'social.callback': { auth: { kind: 'user' }, account: 'active', limit: 'oauth.import' },
 
   'maintenance.uploads': scheduler('MAINTENANCE_SCHEDULER_EMAIL', '/api/maintenance/uploads', { notConfigured: { error: 'MAINTENANCE_NOT_CONFIGURED' } }),
+  'maintenance.integrations': scheduler('MAINTENANCE_SCHEDULER_EMAIL', '/api/maintenance/integrations', { notConfigured: { error: 'MAINTENANCE_NOT_CONFIGURED' } }),
   'maintenance.budget': scheduler('BUDGET_ALERT_PUSH_EMAIL', '/api/maintenance/budget'),
 
   'support.read': { auth: { kind: 'optionalUser' }, account: 'any', errors: SUPPORT },

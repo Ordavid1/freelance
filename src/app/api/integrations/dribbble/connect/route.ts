@@ -2,6 +2,7 @@ import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import { publicAppOrigin } from '@/lib/auth/session';
 import { createDribbbleOAuthState, dribbbleConfig, DRIBBBLE_STATE_COOKIE, DRIBBBLE_STATE_TTL_SECONDS } from '@/lib/integrations/dribbble';
+import { logFailure } from '@/lib/observability/failure-log';
 import { route } from '@/lib/security/policy';
 
 export const runtime = 'nodejs';
@@ -11,7 +12,10 @@ const signInRedirect = (request: Request) => NextResponse.redirect(new URL('/sig
 
 export const GET = route('dribbble.connect', { onUnauthenticated: signInRedirect }, async ({ request, user }) => {
   const config = dribbbleConfig();
-  if (!config) return NextResponse.redirect(new URL('/profile/import?dribbble=unconfigured', publicAppOrigin(request)));
+  if (!config) {
+    logFailure('integration_unconfigured', { provider: 'dribbble', flow: 'connect' });
+    return NextResponse.redirect(new URL('/profile/import?dribbble=unconfigured', publicAppOrigin(request)));
+  }
 
   const { state, cookieValue } = createDribbbleOAuthState(user.uid);
   const cookieStore = await cookies();

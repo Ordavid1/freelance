@@ -77,6 +77,7 @@ test('Dribbble redirects use the public origin rather than the internal proxy UR
     '@/lib/integrations/dribbble': {},
     'firebase-admin/firestore': {},
     '@/lib/db/firestore': {},
+    '@/lib/observability/failure-log': { logFailure: () => {}, errorMessage: String },
   };
   for (const path of ['connect', 'callback']) {
     const route = load(`src/app/api/integrations/dribbble/${path}/route.ts`, env, common);

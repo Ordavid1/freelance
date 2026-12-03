@@ -3,17 +3,20 @@ import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { after } from 'next/server';
 import { firestore } from '@/lib/db/firestore';
 import { digest } from '@/lib/support/service';
-import { AiUnavailable, triageConversation } from '@/lib/support/ai-triage';
+import { AiFailure, AiUnavailable, triageConversation } from '@/lib/support/ai-triage';
 import { triageFeedback } from '@/lib/feedback/triage';
 import { SlackApiError, postMessage, updateMessage } from '@/lib/support/slack/client';
-import { customerMessage, draftCard, feedbackCard, draftResolvedCard, parentCard, type ConversationCard, type Triage } from '@/lib/support/slack/blocks';
+import { customerMessage, draftCard, triageFailedCard, feedbackCard, draftResolvedCard, parentCard, type ConversationCard, type Triage } from '@/lib/support/slack/blocks';
+import { supportConfig } from '@/lib/support/config';
+import { sendFollowUpIfUnanswered } from '@/lib/support/followup';
 import { supportSlackConfig, type SlackConfig } from '@/lib/support/slack/config';
 
-export type SlackJobType = 'message' | 'draft' | 'card' | 'feedback' | 'feedbackTriage';
+export type SlackJobType = 'message' | 'draft' | 'card' | 'feedback' | 'feedbackTriage' | 'followup';
 type JobState = 'pending' | 'running' | 'done' | 'failed';
 type JobResult = 'done' | 'retry' | 'skipped' | 'failed';
 
 const MAX_ATTEMPTS = 8;
+const MAX_NOTICE_TRIES = 6;
 const LEASE_MS = 60_000;
 const PARENT_CLAIM_MS = 30_000;
 const MAX_BACKOFF_MS = 3_600_000;
@@ -26,12 +29,12 @@ export function slackJobId(conversationId: string, messageId: string, type: Slac
  * Writes outbox jobs inside the caller's transaction. Jobs are keyed deterministically, so a retried
  * transaction rewrites the same documents instead of creating duplicates.
  */
-export function enqueueSlackJobs(tx: FirebaseFirestore.Transaction, conversationId: string, messageId: string, types: SlackJobType[]) {
+export function enqueueSlackJobs(tx: FirebaseFirestore.Transaction, conversationId: string, messageId: string, types: SlackJobType[], delayMs = 0) {
   const db = firestore();
   const now = Date.now();
   return types.map((type) => {
     const id = slackJobId(conversationId, messageId, type);
-    tx.set(db.collection('supportSlackOutbox').doc(id), { type, conversationId, messageId, state: 'pending' satisfies JobState, attempts: 0, nextAt: now, leaseUntil: 0, createdAt: Timestamp.fromMillis(now) }, { merge: false });
+    tx.set(db.collection('supportSlackOutbox').doc(id), { type, conversationId, messageId, state: 'pending' satisfies JobState, attempts: 0, nextAt: now + delayMs, leaseUntil: 0, createdAt: Timestamp.fromMillis(now) }, { merge: false });
     return id;
   });
 }
@@ -70,16 +73,32 @@ export async function processSlackJob(jobId: string): Promise<JobResult> {
       const attempts = (data.attempts || 0) + 1;
       const leaseUntil = now + LEASE_MS;
       tx.update(ref, { state: 'running' satisfies JobState, attempts, leaseUntil, nextAt: leaseUntil });
-      return { ...data, attempts } as { type: SlackJobType; conversationId: string; messageId: string; attempts: number };
+      return { ...data, attempts } as { type: SlackJobType; conversationId: string; messageId: string; attempts: number; noticeOnly?: boolean; noticeCode?: string; noticeTries?: number };
     });
     if (!job) return 'skipped';
     try {
       await runJob(config, jobId, job);
     } catch (error) {
-      // Fixed event name only: no payloads, names, emails or provider bodies.
-      console.error('support_slack_job_failed');
-      const code = error instanceof SlackApiError ? error.code : 'error';
+      // Fixed event name plus a coarse code: no payloads, names, emails or provider bodies.
+      const code = error instanceof SlackApiError ? error.code : error instanceof AiFailure ? `ai_${error.kind}` : error instanceof Error && error.message === 'AI_INVALID' ? 'ai_invalid' : 'error';
+      console.error(JSON.stringify({ event: 'support_slack_job_failed', type: job.type, attempt: job.attempts, code }));
+      // The model work is over; only the "No AI draft" notice is left to deliver. It is retried on its own schedule, so a
+      // Slack hiccup at that moment cannot leave the agents without a notice, and the model is not called again.
+      if (job.noticeOnly) {
+        const tries = (job.noticeTries || 0) + 1;
+        if (tries >= MAX_NOTICE_TRIES) {
+          await ref.update({ state: 'failed' satisfies JobState, nextAt: FieldValue.delete(), leaseUntil: FieldValue.delete(), lastError: code });
+          return 'failed';
+        }
+        await ref.update({ state: 'pending' satisfies JobState, noticeTries: tries, nextAt: Date.now() + Math.min(2 ** tries * 30_000, MAX_BACKOFF_MS), leaseUntil: FieldValue.delete(), lastError: code });
+        return 'retry';
+      }
       if (job.attempts >= MAX_ATTEMPTS) {
+        // A draft that can never be produced must not fail silently: tell the agents to answer by hand.
+        if (job.type === 'draft' && config) {
+          await ref.update({ state: 'pending' satisfies JobState, noticeOnly: true, noticeCode: code, noticeTries: 0, nextAt: Date.now(), leaseUntil: FieldValue.delete(), lastError: code });
+          return 'retry';
+        }
         await ref.update({ state: 'failed' satisfies JobState, nextAt: FieldValue.delete(), leaseUntil: FieldValue.delete(), lastError: code });
         return 'failed';
       }
@@ -109,7 +128,7 @@ export async function processDueSlackJobs(limit = 20) {
   return counts;
 }
 
-async function runJob(config: SlackConfig | null, jobId: string, job: { type: SlackJobType; conversationId: string; messageId: string }) {
+async function runJob(config: SlackConfig | null, jobId: string, job: { type: SlackJobType; conversationId: string; messageId: string; noticeOnly?: boolean; noticeCode?: string }) {
   // Intake triage (Phase 3) talks to the model and Firestore only, so it runs with or without Slack.
   if (job.type === 'feedbackTriage') {
     await triageFeedback(job.messageId);
@@ -117,8 +136,13 @@ async function runJob(config: SlackConfig | null, jobId: string, job: { type: Sl
   }
   if (!config) return;
   if (job.type === 'message') return postVisitorMessage(config, job.conversationId, job.messageId);
-  if (job.type === 'draft') return postDraft(config, job.conversationId, jobId);
+  if (job.type === 'draft') return job.noticeOnly ? postTriageFailure(config, job.conversationId, jobId, job.noticeCode || 'error') : postDraft(config, job.conversationId, jobId);
   if (job.type === 'feedback') return postFeedback(config, job.messageId);
+  if (job.type === 'followup') {
+    const mail = supportConfig();
+    if (mail) await sendFollowUpIfUnanswered(mail, job.conversationId, job.messageId);
+    return;
+  }
   return refreshCard(config, job.conversationId);
 }
 
@@ -214,8 +238,8 @@ async function postDraft(config: SlackConfig, conversationId: string, jobId: str
   try {
     result = await triageConversation({ channel: card.channel, name: card.name, page: card.page, subject: card.subject, messages });
   } catch (error) {
-    // AI disabled or unconfigured: the message still reaches Slack, just without a draft.
-    if (error instanceof AiUnavailable) return;
+    // AI disabled, unconfigured or over budget: the message still reaches Slack, with a notice instead of a draft.
+    if (error instanceof AiUnavailable) return postTriageFailure(config, conversationId, jobId, error.message === 'AI_BUDGET' ? 'ai_budget' : 'ai_off');
     throw error;
   }
   const parent = await ensureParent(config, conversationId);
@@ -226,6 +250,16 @@ async function postDraft(config: SlackConfig, conversationId: string, jobId: str
   await draftRef.update({ slack: { channel: config.channelId, ts: posted.ts } });
   await conversation.update({ triage: result.triage });
   await updateMessage(config.botToken, { channel: parent.channel, ts: parent.ts, ...parentCard({ ...card, triage: result.triage }) });
+}
+
+/** One notice per draft job in the conversation thread, saying why there is no AI draft. Safe to call again: it posts once. */
+async function postTriageFailure(config: SlackConfig, conversationId: string, jobId: string, code: string) {
+  const draftRef = firestore().collection('supportSlackDrafts').doc(jobId);
+  if ((await draftRef.get()).data()?.slack) return;
+  const parent = await ensureParent(config, conversationId);
+  if (!parent) throw new Error('support_parent_claimed');
+  const posted = await postMessage(config.botToken, { channel: config.channelId, thread_ts: parent.ts, ...triageFailedCard(code) });
+  await draftRef.set({ conversationId, draft: null, state: 'unavailable', reason: code, slack: { channel: config.channelId, ts: posted.ts }, createdAt: Timestamp.now() }, { merge: true });
 }
 
 /**

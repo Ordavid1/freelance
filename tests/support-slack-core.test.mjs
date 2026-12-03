@@ -70,8 +70,9 @@ await mock.module('next/headers.js', { namedExports: { cookies: async () => ({ g
 // Triage is replaced: the core tests exercise the outbox, not the model.
 let triageImpl = async () => ({ triage: { category: 'support', urgency: 'normal', language: 'en', summary: 'Pricing question', needsHuman: false, reasons: [] }, draft: 'Thanks for asking. The team will follow up.' });
 let triageCalls = 0;
-await mock.module('../src/lib/support/ai-triage.ts', { namedExports: { AiUnavailable: class AiUnavailable extends Error {}, triageConversation: async (input) => { triageCalls++; return triageImpl(input); } } });
+await mock.module('../src/lib/support/ai-triage.ts', { namedExports: { AiUnavailable: class AiUnavailable extends Error {}, AiFailure: class AiFailure extends Error { constructor(kind) { super(`AI_${kind.toUpperCase()}`); this.kind = kind; } }, triageConversation: async (input) => { triageCalls++; return triageImpl(input); } } });
 
+const { AiFailure, AiUnavailable } = await import('../src/lib/support/ai-triage.ts');
 const service = await import('../src/lib/support/service.ts');
 const delivery = await import('../src/lib/support/delivery.ts');
 const conversations = await import('../src/lib/support/conversations.ts');
@@ -218,6 +219,65 @@ test('auto-replies and machine senders are not recorded as conversations', async
   } finally { fetch.mock.restore(); }
 });
 
+const backdate = (conversationId, minutes) => {
+  for (const [key, value] of rows.entries()) if (key.startsWith(`supportConversations/${conversationId}/messages/`) && value.createdAt?.toMillis) rows.set(key, { ...value, createdAt: { ...value.createdAt, toMillis: () => value.createdAt.toMillis() - minutes * 60_000 } });
+};
+const followupJob = (conversationId) => [...rows.entries()].find(([key, value]) => key.startsWith('supportSlackOutbox/') && value.type === 'followup' && value.conversationId === conversationId);
+
+test('a team reply that gets no answer for 30 minutes sends one friendly reminder email without any of the conversation, and only one', async () => {
+  setup(); const fetch = transport();
+  try {
+    await service.sendSupportMessage(config, cookieToken, null, { ...input(), text: 'איך אני מגישה הצעה?', name: 'דנה כהן' });
+    const conversationId = service.digest(cookieToken);
+    await delivery.deliverAgentReply(config, conversationId, 'היי דנה, צריך להשלים את הפרופיל ואז אפשר להגיש.', { key: 'msg/f1', agentId: 'U0AGENT01' });
+    const [jobKey, job] = followupJob(conversationId);
+    assert.ok(job.nextAt - Date.now() > 29 * 60_000 && job.nextAt - Date.now() <= 30 * 60_000 + 1000, 'due in 30 minutes');
+    const id = jobKey.split('/')[1];
+    const emailsBefore = resendSent.length;
+    assert.equal(await outbox.processSlackJob(id), 'skipped', 'not due yet');
+    // 31 minutes later with no answer from the customer.
+    backdate(conversationId, 31); rows.set(jobKey, { ...rows.get(jobKey), nextAt: 0 });
+    assert.equal(await outbox.processSlackJob(id), 'done');
+    const sent = resendSent.slice(emailsBefore);
+    assert.equal(sent.length, 1);
+    assert.deepEqual(sent[0].body.to, [rows.get(`supportConversations/${conversationId}`).email]);
+    assert.equal(sent[0].body.reply_to, config.inbox);
+    assert.match(sent[0].body.subject, /עדיין כאן/);
+    // The address is unverified, so no part of the chat may be in the email.
+    for (const part of ['איך אני מגישה הצעה', 'צריך להשלים את הפרופיל']) { assert.doesNotMatch(sent[0].body.text, new RegExp(part)); assert.doesNotMatch(sent[0].body.html, new RegExp(part)); }
+    assert.match(sent[0].body.text, /שמחים להמשיך לעזור/);
+    assert.equal(sent[0].body.headers['Auto-Submitted'], 'auto-generated');
+    assert.ok(rows.get(`supportConversations/${conversationId}`).followupAt);
+    // A second team reply and its own job do not produce a second email while the customer stays silent.
+    await delivery.deliverAgentReply(config, conversationId, 'עדכון קטן מצידנו.', { key: 'msg/f2', agentId: 'U0AGENT01' });
+    backdate(conversationId, 31);
+    const second = [...rows.entries()].filter(([key, value]) => key.startsWith('supportSlackOutbox/') && value.type === 'followup' && key !== jobKey);
+    for (const [key] of second) { rows.set(key, { ...rows.get(key), nextAt: 0 }); await outbox.processSlackJob(key.split('/')[1]); }
+    assert.equal(resendSent.slice(emailsBefore).length, 1, 'one email per silence');
+  } finally { fetch.mock.restore(); }
+});
+
+test('no follow-up when the customer answered, the chat is closed, or the switch is off', async () => {
+  const run = async (mutate) => {
+    setup(); const fetch = transport();
+    try {
+      await service.sendSupportMessage(config, cookieToken, null, input());
+      const conversationId = service.digest(cookieToken);
+      await delivery.deliverAgentReply(config, conversationId, 'Here is the answer.', { key: 'msg/g1', agentId: 'U0AGENT01' });
+      const [jobKey] = followupJob(conversationId);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      await mutate(conversationId);
+      backdate(conversationId, 31); rows.set(jobKey, { ...rows.get(jobKey), nextAt: 0 });
+      const before = resendSent.length;
+      await outbox.processSlackJob(jobKey.split('/')[1]);
+      return resendSent.length - before;
+    } finally { fetch.mock.restore(); delete process.env.SUPPORT_FOLLOWUP; }
+  };
+  assert.equal(await run(async (id) => { await service.sendSupportMessage(config, cookieToken, null, { ...input(), id: crypto.randomUUID(), text: 'thanks!' }); }), 0, 'customer answered');
+  assert.equal(await run(async (id) => { await delivery.setConversationStatus(id, 'closed'); }), 0, 'closed');
+  assert.equal(await run(async () => { process.env.SUPPORT_FOLLOWUP = 'off'; }), 0, 'kill switch');
+});
+
 test('agent reply to a chat conversation is stored once per key and marks the conversation waiting', async () => {
   setup(); const fetch = transport();
   try {
@@ -330,6 +390,39 @@ test('processSlackJob draft posts one draft card in the thread and stores the tr
     assert.equal(rows.get(`supportConversations/${conversationId}`).triage.category, 'support');
     assert.equal(triageCalls, 1);
   } finally { fetch.mock.restore(); }
+});
+
+test('a draft that fails on every attempt ends with one "No AI draft" notice in the thread, with a coarse code only', async () => {
+  setup(); const fetch = transport(); const request = input();
+  const logged = mock.method(console, 'error', () => {});
+  try {
+    await service.sendSupportMessage(config, cookieToken, null, request);
+    const conversationId = service.digest(cookieToken);
+    await outbox.processSlackJob(jobId(conversationId, request.id, 'message'));
+    const draftJob = jobId(conversationId, request.id, 'draft');
+    triageImpl = async () => { throw new AiFailure('timeout'); };
+    assert.equal(await outbox.processSlackJob(draftJob), 'retry');
+    assert.equal(rows.get(`supportSlackOutbox/${draftJob}`).lastError, 'ai_timeout');
+    assert.equal(slackCalls.filter((call) => call.body?.text === '🤖 No AI draft').length, 0, 'no notice while retries remain');
+    rows.set(`supportSlackOutbox/${draftJob}`, { ...rows.get(`supportSlackOutbox/${draftJob}`), nextAt: 0, attempts: 7 });
+    // The last model failure hands over to a notice-only run; a Slack error while posting it is retried, not dropped.
+    assert.equal(await outbox.processSlackJob(draftJob), 'retry');
+    assert.equal(rows.get(`supportSlackOutbox/${draftJob}`).noticeOnly, true);
+    const callsBefore = triageCalls;
+    slackHandler = () => Response.json({ ok: false, error: 'internal_error' });
+    assert.equal(await outbox.processSlackJob(draftJob), 'retry');
+    assert.equal(rows.get(`supportSlackOutbox/${draftJob}`).state, 'pending');
+    slackHandler = (method) => Response.json({ ok: true, ts: method === 'chat.postMessage' ? '1700000000.000999' : '0' });
+    rows.set(`supportSlackOutbox/${draftJob}`, { ...rows.get(`supportSlackOutbox/${draftJob}`), nextAt: 0 });
+    assert.equal(await outbox.processSlackJob(draftJob), 'done');
+    assert.equal(triageCalls, callsBefore, 'the model is not called again for the notice');
+    const notices = slackCalls.filter((call) => call.method === 'chat.postMessage' && call.body.text === '🤖 No AI draft');
+    assert.equal(notices.length, 2, 'one failed attempt, then one delivered');
+    assert.equal(notices[1].body.thread_ts, rows.get(`supportConversations/${conversationId}`).slack.ts);
+    assert.match(JSON.stringify(notices[1].body.blocks), /timed out/);
+    assert.equal(rows.get(`supportSlackDrafts/${draftJob}`).state, 'unavailable');
+    assert.ok(logged.mock.calls.some((call) => String(call.arguments[0]).includes('"code":"ai_timeout"')));
+  } finally { logged.mock.restore(); fetch.mock.restore(); triageImpl = async () => ({ triage: { category: 'support', urgency: 'normal', language: 'en', summary: 'Pricing question', needsHuman: false, reasons: [] }, draft: 'Thanks for asking. The team will follow up.' }); }
 });
 
 test('Slack errors schedule retries with backoff, honour Retry-After, and fail after the attempt limit', async () => {

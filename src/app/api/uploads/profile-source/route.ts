@@ -3,6 +3,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { NextResponse } from 'next/server';
 import { firestore } from '@/lib/db/firestore';
 import { userUploadsBucket } from '@/lib/db/storage';
+import { buildLinkedInExportText } from '@/lib/imports/linkedin/export';
 import { route } from '@/lib/security/policy';
 
 export const runtime = 'nodejs';
@@ -26,6 +27,18 @@ export const GET = route('upload.list', {}, async ({ user }) => {
   }
 });
 
+const TEXT_EXTENSIONS = ['txt', 'md', 'csv'];
+
+/**
+ * A CSV from the LinkedIn data export is reduced at upload time to the allow-listed profile fields and stored as plain
+ * text like any other source. Any other CSV (messages, connections, contact details, unrelated spreadsheets) returns
+ * null and the upload is refused, so it is never stored raw or sent to the model. Archives are not accepted.
+ */
+function convertLinkedInCsv(bytes: Buffer, name: string): Buffer | null {
+  const built = buildLinkedInExportText([{ name, text: bytes.toString('utf8') }]);
+  return built ? Buffer.from(built.text, 'utf8') : null;
+}
+
 function safeName(name: string) {
   return name.replace(/[\\/\u0000-\u001f\u007f]/g, '_').slice(-160) || 'source-file';
 }
@@ -34,14 +47,19 @@ export const POST = route('upload.create', { body: { type: 'form', maxBytes: MAX
   const file = form?.get('file');
   if (!(file instanceof File) || !file.size || file.size > MAX_BYTES) return NextResponse.json({ error: 'אפשר להעלות מסמך אחד עד 8MB.' }, { status: 400 });
   const extension = safeName(file.name).toLowerCase().split('.').pop();
-  if (!['pdf', 'txt', 'md'].includes(extension || '')) return NextResponse.json({ error: 'אפשר להעלות PDF, TXT או Markdown בלבד.' }, { status: 415 });
-  const bytes = Buffer.from(await file.arrayBuffer());
+  if (!['pdf', ...TEXT_EXTENSIONS].includes(extension || '')) return NextResponse.json({ error: 'אפשר להעלות PDF, TXT, Markdown או קובץ CSV מייצוא הנתונים של LinkedIn.' }, { status: 415 });
+  let bytes: Buffer = Buffer.from(await file.arrayBuffer());
   let validText = true;
-  if (extension !== 'pdf') {
+  if (TEXT_EXTENSIONS.includes(extension || '')) {
     try { new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { validText = false; }
   }
-  if ((extension === 'pdf' && !bytes.subarray(0, 5).equals(Buffer.from('%PDF-'))) || (extension !== 'pdf' && (bytes.includes(0) || !validText))) {
+  if ((extension === 'pdf' && !bytes.subarray(0, 5).equals(Buffer.from('%PDF-'))) || (TEXT_EXTENSIONS.includes(extension || '') && (bytes.includes(0) || !validText))) {
     return NextResponse.json({ error: 'תוכן הקובץ אינו תואם לסוג שנבחר.' }, { status: 415 });
+  }
+  if (extension === 'csv') {
+    const converted = convertLinkedInCsv(bytes, file.name);
+    if (!converted?.length) return NextResponse.json({ error: 'קובץ ה־CSV אינו מקובצי הפרופיל של LinkedIn. הדרך הפשוטה: בפרופיל ב־LinkedIn לחצו על "עוד" ← "שמירה כ־PDF" והעלו את ה־PDF.' }, { status: 415 });
+    bytes = converted;
   }
   const id = randomUUID();
   const objectName = `users/${user.uid}/profile-sources/${id}`;

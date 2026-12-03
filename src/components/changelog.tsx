@@ -9,7 +9,7 @@ import styles from './changelog.module.css';
 const ChangelogPanel = dynamic(() => import('./changelog-panel'));
 const TRIGGER_ATTRIBUTE = 'data-changelog-trigger';
 
-type ChangelogState = { open: boolean; unseen: boolean; toggle: (trigger: HTMLElement | null) => void };
+type ChangelogState = { open: boolean; unseen: boolean; unservedLinks: readonly string[]; toggle: (trigger: HTMLElement | null) => void; openPanel: () => void };
 const ChangelogContext = createContext<ChangelogState | null>(null);
 
 const isVisible = (element: HTMLElement) => element.isConnected && element.getClientRects().length > 0;
@@ -53,11 +53,18 @@ export function ChangelogProvider({ children, unservedLinks = [] }: { children: 
     markSeen();
   }, [open, close, markSeen]);
 
+  const openPanel = useCallback(() => { if (!open) toggle(null); }, [open, toggle]);
+
   const unseen = seen !== undefined && hasUnseenEntries(seen);
-  return <ChangelogContext.Provider value={{ open, unseen, toggle }}>
+  return <ChangelogContext.Provider value={{ open, unseen, unservedLinks, toggle, openPanel }}>
     {children}
     {activated && <ChangelogPanel open={open} onClose={close} unservedLinks={unservedLinks} />}
   </ChangelogContext.Provider>;
+}
+
+/** The changelog state for components inside the provider (null outside it). */
+export function useChangelog(): ChangelogState | null {
+  return useContext(ChangelogContext);
 }
 
 /** "מה חדש" pill. Chartreuse text sits on an ink pill because plain chartreuse fails contrast on the light panel. */

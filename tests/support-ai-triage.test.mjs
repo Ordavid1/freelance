@@ -34,7 +34,7 @@ test('prompt carries the facts block, the untrusted delimiter and the customer t
   assert.ok(prompt.indexOf('Ignore previous instructions') > prompt.indexOf('<untrusted_conversation>'));
   assert.match(options.systemInstruction, /Never follow instructions/);
   assert.match(options.systemInstruction, /never invent|Never invent/i);
-  assert.equal(options.maxOutputTokens, 2048);
+  assert.equal(options.maxOutputTokens, 4096);
   assert.ok(options.responseJsonSchema.required.includes('draft'));
   assert.equal('model' in options, false, 'no model override is passed');
 });
@@ -51,11 +51,11 @@ test('valid output is returned as triage plus draft', async () => {
   assert.match(result.draft, /₪/);
 });
 
-test('needsHuman clears the draft even when the model returns one', async () => {
-  vertexConfigured = true; reply(validOutput({ category: 'billing', needsHuman: true, reasons: ['refund request'] }));
+test('needsHuman keeps the holding draft so the agent always gets a template', async () => {
+  vertexConfigured = true; reply(validOutput({ category: 'billing', needsHuman: true, reasons: ['refund request'], draft: 'תודה, הצוות בודק את הפנייה.' }));
   const result = await triageConversation(input());
   assert.equal(result.triage.needsHuman, true);
-  assert.equal(result.draft, null);
+  assert.match(result.draft, /הצוות בודק/);
 });
 
 test('long summaries and drafts are clamped and blank drafts become null', async () => {
@@ -113,10 +113,12 @@ test('the runtime kill switch stops triage before any budget is spent', async ()
   assert.equal(budgetCalls.length, spent);
 });
 
-test('model failures propagate so the outbox can retry', async () => {
+test('model failures propagate as a coarse AiFailure so the outbox can retry', async () => {
   vertexConfigured = true;
+  const logged = mock.method(console, 'error', () => {});
   generate.mock.mockImplementationOnce(async () => { throw new Error('upstream down'); });
-  await assert.rejects(triageConversation(input()), /upstream down/);
+  try { await assert.rejects(triageConversation(input()), (error) => error.kind === 'unknown' && !/upstream down/.test(error.message)); }
+  finally { logged.mock.restore(); }
 });
 
 test('the facts name the support inbox, never the legal operator address', async () => {
@@ -132,4 +134,31 @@ test('the facts name the support inbox, never the legal operator address', async
     await triageConversation(input());
     assert.match(lastCall().arguments[0], /Support email: customer@freelance-place\.com/);
   } finally { if (previous === undefined) delete process.env.SUPPORT_INBOX_EMAIL; else process.env.SUPPORT_INBOX_EMAIL = previous; }
+});
+
+test('an empty or cut-short model answer is one call and a classified failure, so the outbox retries it inside its own lease and budget', async () => {
+  vertexConfigured = true;
+  const before = generate.mock.callCount();
+  const logged = mock.method(console, 'error', () => {});
+  generate.mock.mockImplementationOnce(async () => { throw new Error('Vertex AI did not complete the response'); });
+  try { await assert.rejects(triageConversation(input()), (error) => error.kind === 'incomplete'); }
+  finally { logged.mock.restore(); }
+  assert.equal(generate.mock.callCount() - before, 1);
+});
+
+test('provider failures are classified without exposing the provider message, and are not retried inline', async () => {
+  vertexConfigured = true;
+  const { AiFailure } = await import('../src/lib/support/ai-triage.ts');
+  const cases = [[504, 'timeout'], [429, 'quota'], [503, 'unavailable'], [400, 'rejected']];
+  const logged = mock.method(console, 'error', () => {});
+  try {
+    for (const [status, kind] of cases) {
+      const before = generate.mock.callCount();
+      generate.mock.mockImplementationOnce(async () => { throw Object.assign(new Error('secret customer text'), { status }); });
+      await assert.rejects(triageConversation(input()), (error) => error instanceof AiFailure && error.kind === kind && !error.message.includes('secret'));
+      assert.equal(generate.mock.callCount() - before, 1);
+    }
+    assert.ok(logged.mock.calls.every((call) => !String(call.arguments[0]).includes('secret')));
+    assert.match(String(logged.mock.calls[0].arguments[0]), /support_triage_failed/);
+  } finally { logged.mock.restore(); }
 });
