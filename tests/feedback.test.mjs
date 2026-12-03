@@ -190,7 +190,7 @@ test('limits: guests get 2 per 10 minutes, signed-in accounts 3, and the site ce
 });
 
 test('the Slack card carries no email, name, account id or suggestion text, only the short id, kind and author kind', async () => {
-  setup({ slack: true });
+  setup({ slack: true, seed: { runtimeSwitches: { feedback: { enabled: true, slackChannelId: 'C0FEEDBACK1' } } } });
   viewer = { uid: 'user-secret-uid-123', email: 'private.person@example.net', name: 'Private Person' };
   const secretText = 'הרעיון הסודי שלי: להוסיף כפתור ייצוא ל-PDF, תתקשרו אליי 050-1234567';
   const body = payload({ text: secretText, notify: true, email: 'private.person@example.net' });
@@ -202,10 +202,23 @@ test('the Slack card carries no email, name, account id or suggestion text, only
   try { assert.equal(await processSlackJob(jobs[0][0]), 'done'); } finally { fetch.mock.restore(); }
   assert.equal(sent.length, 1);
   assert.match(sent[0].url, /chat\.postMessage$/);
+  assert.equal(JSON.parse(sent[0].body).channel, 'C0FEEDBACK1', 'cards go to the feedback channel, not support');
   for (const forbidden of ['private.person', 'Private Person', 'user-secret-uid-123', 'הרעיון הסודי', '050-1234567', 'example.net']) assert.equal(sent[0].body.includes(forbidden), false, `the card leaks ${forbidden}`);
   assert.ok(sent[0].body.includes(body.id.slice(0, 8)), 'the short id is on the card');
   assert.ok(sent[0].body.includes('signed in'));
   assert.equal((await processSlackJob(jobs[0][0])), 'skipped', 'a finished job is not posted again');
+});
+
+test('without a valid feedback channel the card is skipped and never posted to the support channel', async () => {
+  for (const slackChannelId of [undefined, 'not-a-channel']) {
+    setup({ slack: true, seed: { runtimeSwitches: { feedback: { enabled: true, ...(slackChannelId ? { slackChannelId } : {}) } } } });
+    assert.equal((await post(payload())).status, 201);
+    const jobs = Object.entries(db.docs('supportSlackOutbox')).filter(([, job]) => job.type === 'feedback');
+    const sent = [];
+    const fetch = mock.method(globalThis, 'fetch', async (url, options) => { sent.push(String(options.body)); return Response.json({ ok: true, ts: '1.1' }); });
+    try { await processSlackJob(jobs[0][0]); } finally { fetch.mock.restore(); }
+    assert.equal(sent.length, 0, String(slackChannelId));
+  }
 });
 
 test('the card builder is pure and escapes what it prints', () => {
