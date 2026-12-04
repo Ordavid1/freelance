@@ -7,6 +7,7 @@ import { ChatIcon, SUPPORT_RETURN_KEY } from './support-chat';
 import styles from './support-chat.module.css';
 import { humanCheckHeaders } from '@/lib/security/human-token-client';
 import FeedbackForm from './feedback-form';
+import FeedbackIdeas from './feedback-ideas';
 
 type Props = { open: boolean; onClose: () => void; onUnread: (count: number) => void; contactEmail: string };
 type SendInput = { id: string; text: string; name: string; email: string; page: string; website: string };
@@ -35,6 +36,11 @@ export default function SupportChatPanel({ open, onClose, onUnread, contactEmail
   // The suggestion form is offered only while the server says the `feedback` switch is on (GET /api/support).
   const [feedbackOn, setFeedbackOn] = useState(false);
   const [view, setView] = useState<'chat' | 'suggest' | 'home'>('chat');
+  // Community votes: the suggestion view opens on the ideas list (`ideas`) before the writing form (`form`). `ideasShown` is false when the
+  // list was empty or unavailable, so the form's back link then returns to the conversation.
+  const [votesOn, setVotesOn] = useState(false);
+  const [suggestStep, setSuggestStep] = useState<'ideas' | 'form'>('form');
+  const [ideasShown, setIdeasShown] = useState(false);
   const inFlight = useRef(false);
   const initialContact = useRef(false);
   const sendingRef = useRef(false);
@@ -100,6 +106,7 @@ export default function SupportChatPanel({ open, onClose, onUnread, contactEmail
       setConfigured(data.configured);
       setHasConversation(data.hasConversation);
       setFeedbackOn(data.feedback === true);
+      setVotesOn(data.feedback === true && data.feedbackVotes === true);
       if (!initialContact.current || data.hasConversation) {
         setName(data.contact.name);
         setEmail(data.contact.email);
@@ -139,6 +146,13 @@ export default function SupportChatPanel({ open, onClose, onUnread, contactEmail
     } else onUnread(newReplies.length);
     if (threadVisible && nearBottom.current) thread.current?.scrollTo({ top: thread.current.scrollHeight, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
   }, [messages, open, view, feedbackOn, onUnread]);
+
+  function openSuggest() {
+    setSuggestStep(votesOn ? 'ideas' : 'form');
+    setIdeasShown(votesOn);
+    setView('suggest');
+  }
+  const ideasUnavailable = useCallback(() => { setIdeasShown(false); setSuggestStep('form'); }, []);
 
   async function send(input: SendInput) {
     if (sendingRef.current) return;
@@ -202,7 +216,9 @@ export default function SupportChatPanel({ open, onClose, onUnread, contactEmail
         <div><h2 id="support-chat-title">הצוות של Freelance Place</h2><p>אנשים אמיתיים, בצד השני.</p></div>
         <button type="button" className={styles.close} onClick={onClose} aria-label="מזעור שיחת התמיכה"><ChatIcon close /></button>
       </header>
-      {view === 'suggest' && feedbackOn ? <FeedbackForm initialEmail={email} contactEmail={contactEmail} onBack={() => setView('chat')} /> : <>
+      {view === 'suggest' && feedbackOn ? (suggestStep === 'ideas'
+        ? <FeedbackIdeas onSuggest={() => setSuggestStep('form')} onBack={() => setView('chat')} onUnavailable={ideasUnavailable} announce={setAnnouncement} />
+        : <FeedbackForm initialEmail={email} contactEmail={contactEmail} onBack={() => (ideasShown ? setSuggestStep('ideas') : setView('chat'))} backLabel={ideasShown ? 'חזרה לרעיונות' : undefined} />) : <>
       <div className={styles.thread} ref={thread} onScroll={trackScroll} role="log" aria-label="שיחת התמיכה" aria-live="polite" aria-relevant="additions text">
         {showWelcome ? <div className={styles.welcome}>
           <span className={styles.eyebrow} lang="en" dir="ltr">A LITTLE HELP. A REAL CONNECTION.</span>
@@ -210,7 +226,7 @@ export default function SupportChatPanel({ open, onClose, onUnread, contactEmail
           <p>מפרויקט ראשון ועד הפרטים הקטנים.<br />אנחנו כאן כדי לעזור להתקדם.</p>
           {messages.length > 0 && <button type="button" className={styles.resume} onClick={() => setView('chat')}><span><strong>המשך השיחה עם הצוות</strong><span dir="auto">{lastMessage.text.length > 70 ? `${lastMessage.text.slice(0, 70)}…` : lastMessage.text}</span></span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true"><path d="M11 11 5 5m0 5V5h5" /></svg></button>}
           <div className={styles.greeting}><span aria-hidden="true">✦</span><p>היי, טוב שאתם כאן 👋<br />ספרו לנו במה אפשר לעזור.</p></div>
-          <div className={styles.topics} aria-label="נושאים נפוצים">{feedbackOn && <button type="button" className={`${styles.topic} ${styles.topicSuggest}`} onClick={() => setView('suggest')}><span>הצעת פיצ׳ר</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true"><path d="M11 11 5 5m0 5V5h5" /></svg></button>}{TOPICS.map((topic) => <button type="button" className={styles.topic} key={topic} onClick={() => { setDraft(`היי, אשמח לעזרה בנושא ${topic}. `); setView('chat'); textarea.current?.focus(); }}><span>{topic}</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true"><path d="M11 11 5 5m0 5V5h5" /></svg></button>)}</div>
+          <div className={styles.topics} aria-label="נושאים נפוצים">{feedbackOn && <button type="button" className={`${styles.topic} ${styles.topicSuggest}`} onClick={openSuggest}><span>הצעת פיצ׳ר</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true"><path d="M11 11 5 5m0 5V5h5" /></svg></button>}{TOPICS.map((topic) => <button type="button" className={styles.topic} key={topic} onClick={() => { setDraft(`היי, אשמח לעזרה בנושא ${topic}. `); setView('chat'); textarea.current?.focus(); }}><span>{topic}</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true"><path d="M11 11 5 5m0 5V5h5" /></svg></button>)}</div>
         </div> : <>
           <div className={styles.threadIntro}>השיחה שלכם עם הצוות <span>✦</span></div>
           {messages.map((message, index) => <div key={message.id}>
@@ -240,7 +256,7 @@ export default function SupportChatPanel({ open, onClose, onUnread, contactEmail
           </div>
           {draft.length > 3500 && <span className={styles.charCount}>{draft.length.toLocaleString('he-IL')} / 4,000</span>}
         </form>
-        <div className={styles.panelFooter}><span><span aria-hidden="true">◇</span> השיחה פרטית. אנחנו כאן בשבילכם.</span><span className={styles.footerLinks}>{feedbackOn && <button type="button" className={`${styles.footerLink} ${styles.footerButton}`} onClick={() => setView('suggest')}>הצעת פיצ׳ר</button>}<Link href="/privacy">פרטיות</Link></span></div>
+        <div className={styles.panelFooter}><span><span aria-hidden="true">◇</span> השיחה פרטית. אנחנו כאן בשבילכם.</span><span className={styles.footerLinks}>{feedbackOn && <button type="button" className={`${styles.footerLink} ${styles.footerButton}`} onClick={openSuggest}>הצעת פיצ׳ר</button>}<Link href="/privacy">פרטיות</Link></span></div>
       </div>
       </>}
       <span className={styles.srOnly} role="status">{announcement}</span>

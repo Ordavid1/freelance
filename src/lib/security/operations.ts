@@ -159,6 +159,10 @@ export const operations = {
   'support.message': { auth: { kind: 'optionalUser' }, account: 'any', limit: 'support.message', anonymousLimit: 'support.message', humanCheck: 'support_message', errors: SUPPORT },
   // Feature suggestions (docs/feedback-intake.md). Guests may suggest, with tighter per-address limits; suspended and restricted accounts may not.
   'feedback.submit': { auth: { kind: 'optionalUser' }, account: 'active', limit: 'feedback.submit', anonymousLimit: 'feedback.submit', humanCheck: 'feedback_submit', errors: SUPPORT },
+  // Ideas screen (docs/feedback-intake.md): the public list is a cheap cached read behind an in-memory per-address limit; a vote needs an active account
+  // and its per-account limit. No bot check and no site budget: neither costs anything and a vote only reorders items of one size.
+  'feedback.ideas': { auth: { kind: 'optionalUser' }, account: 'any', burstLimit: 'feedback.ideas', errors: SUPPORT },
+  'feedback.vote': { auth: { kind: 'user' }, account: 'active', limit: 'feedback.vote', errors: { ...SUPPORT, ...signIn('יש להתחבר כדי לתמוך ברעיון.') } },
   'support.webhook': { auth: { kind: 'public', reason: 'Resend inbound-email webhook: authorised by the Svix signature over the raw body, verified in the handler.' } },
   'support.slack.events': { auth: { kind: 'public', reason: 'Slack Events API webhook: authorised by the Slack request signature over the raw body, verified in the handler.' } },
   'support.slack.interactions': { auth: { kind: 'public', reason: 'Slack interactivity webhook: authorised by the Slack request signature over the raw body, verified in the handler.' } },

@@ -20,6 +20,8 @@ export const burstLimits = {
   'mcp.request': [{ windowMs: MINUTE, max: 120 }, { windowMs: 10 * MINUTE, max: 600 }],
   // The OAuth endpoints of the MCP server: sign-in flows are rare, so this sits far below the endpoint's own ceiling.
   'oauth.request': [{ windowMs: MINUTE, max: 60 }, { windowMs: 10 * MINUTE, max: 300 }],
+  // The ideas list of the support chat: one cached read each time the chat opens a suggestion screen.
+  'feedback.ideas': [{ windowMs: MINUTE, max: 30 }, { windowMs: 10 * MINUTE, max: 120 }],
 } as const;
 export type BurstAction = keyof typeof burstLimits;
 

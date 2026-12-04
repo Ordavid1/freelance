@@ -19,3 +19,26 @@ export const OPEN_BACKLOG_STATUSES = ['candidate', 'proposed', 'approved', 'buil
 export const FEEDBACK_MATCH_THRESHOLD = 0.75;
 /** At most this many open backlog items are offered to the model. */
 export const FEEDBACK_MAX_OFFERED_ITEMS = 50;
+
+// The ideas screen of the support chat (plan 04-12-26-Feature-Suggestions-Community-Votes.md): backlog items listed before the
+// suggestion form, each with a thumbs-up that signed-in accounts can toggle. Guests see the list and the counts.
+/** Backlog statuses listed on the ideas screen. Only items Claude has sized (`effort.size` set) and that are not `hidden` are shown. */
+export const IDEA_STATUSES = ['candidate', 'proposed', 'approved', 'building'] as const;
+/** At most this many ideas are listed, most supported first. */
+export const FEEDBACK_IDEAS_MAX = 30;
+/** One idea as the screen receives it. Title and summary are the backlog's Hebrew text, written by the triage model or Claude, never a visitor's words. */
+export type FeedbackIdea = {
+  id: string;
+  title: string;
+  summary: string;
+  /** Signed-in accounts that support the idea. */
+  votes: number;
+  /** Whether the signed-in viewer supports it (always false for guests). */
+  supported: boolean;
+  /** `approved` and `building` are shown as a chip; every other listed status is `open`. */
+  stage: 'open' | 'approved' | 'building';
+};
+/** Response of GET /api/feedback/ideas. */
+export type FeedbackIdeasResponse = { ideas: FeedbackIdea[]; signedIn: boolean };
+/** Response of PUT /api/feedback/ideas/{id}/vote (request body `{ supported: boolean }`). */
+export type FeedbackVoteResponse = { id: string; supported: boolean; votes: number };

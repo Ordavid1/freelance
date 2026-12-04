@@ -154,7 +154,7 @@ test('account state is declared on every signed-in operation, and only there', (
 const ACTIVE = [
   'ai.profile', 'ai.projectBrief', 'upload.create', 'profile.update', 'import.xplace.project', 'import.xplace.ingest',
   'social.connect', 'social.callback', 'dribbble.connect', 'dribbble.callback', 'savedProject.toggle', 'project.create',
-  'proposal.create', 'message.send', 'headhunter.apply', 'headhunter.update', 'headhunter.handle.rename', 'billing.checkout',
+  'proposal.create', 'message.send', 'headhunter.apply', 'headhunter.update', 'headhunter.handle.rename', 'billing.checkout', 'feedback.vote',
 ];
 // Restricted accounts must still be able to read, leave, appeal, block and clean up.
 const ANY_MUTATING = [

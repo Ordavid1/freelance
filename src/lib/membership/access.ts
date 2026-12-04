@@ -3,7 +3,7 @@ import { Timestamp } from 'firebase-admin/firestore';
 import { NextResponse } from 'next/server';
 import { adminAuth } from '@/lib/auth/firebase-admin';
 import { firestore } from '@/lib/db/firestore';
-import { accessFromRecord } from './state';
+import { accessFromStored } from './state';
 
 // Stable release cutoff: deployment restarts must never move existing accounts into preview.
 const DEFAULT_ROLLOUT = '2026-11-08T21:47:24Z';
@@ -23,8 +23,7 @@ export async function getMembershipAccess(uid: string) {
     snapshot = await ref.get();
   }
   const data = snapshot.data()!;
-  const access = accessFromRecord({ state: data.state, paidUntil: data.paidUntil?.toMillis?.() ?? null, trialStartedAt: data.trialStartedAt?.toMillis?.() ?? null, trialEndsAt: data.trialEndsAt?.toMillis?.() ?? null });
-  return access;
+  return accessFromStored(data);
 }
 export async function requireMarketplaceAccess(uid: string) {
   try {

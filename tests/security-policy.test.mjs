@@ -382,5 +382,5 @@ test('existing operations keep their budgets exactly: no burst call, same order,
   assert.deepEqual(step.order, ['limit', 'budget', 'anonymous']);
   const denied = Response.json({}, { status: 503 });
   assert.equal(await budgetStep({ budgetLimited: denied }).enforceOperationBudgets(registry.operations['ai.projectBrief'], { uid: 'u' }, 'ip'), denied);
-  assert.deepEqual(Object.keys(registry.operations).filter(id => registry.operations[id].burstLimit), ['mcp.transport', 'oauth.metadata.resource', 'oauth.metadata.server', 'oauth.register', 'oauth.authorize', 'oauth.token'], 'only the MCP endpoint and its OAuth endpoints are burst limited');
+  assert.deepEqual(Object.keys(registry.operations).filter(id => registry.operations[id].burstLimit), ['feedback.ideas', 'mcp.transport', 'oauth.metadata.resource', 'oauth.metadata.server', 'oauth.register', 'oauth.authorize', 'oauth.token'], 'only the MCP endpoint, its OAuth endpoints and the public ideas list are burst limited');
 });

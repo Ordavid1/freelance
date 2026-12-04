@@ -8,6 +8,11 @@ export function accessFromRecord(record: { state?: unknown; trialStartedAt?: num
   const state = paidUntil !== null && paidUntil > now ? 'paid' : record.state === 'legacy' ? 'legacy' : record.state === 'trial' ? (typeof start === 'number' && typeof end === 'number' && Number.isFinite(start) && Number.isFinite(end) && end > start && end > now ? 'trial' : 'expired') : 'preview';
   return { state, paidUntil, trialStartedAt: start, trialEndsAt: end, canUseMarketplace: state === 'paid' || state === 'legacy' || state === 'trial', canStartTrial: state === 'preview' };
 }
+/** Classifies a stored `memberships/{uid}` document, whose dates are Firestore Timestamps (anything else counts as absent). Pure: no read, no write. */
+export function accessFromStored(data: { state?: unknown; paidUntil?: unknown; trialStartedAt?: unknown; trialEndsAt?: unknown } | undefined, now = Date.now()): MembershipAccess {
+  const millis = (value: unknown) => (value && typeof (value as { toMillis?: unknown }).toMillis === 'function' ? (value as { toMillis(): number }).toMillis() : null);
+  return accessFromRecord({ state: data?.state, paidUntil: millis(data?.paidUntil), trialStartedAt: millis(data?.trialStartedAt), trialEndsAt: millis(data?.trialEndsAt) }, now);
+}
 export function profileIsComplete(profile: Record<string, unknown>): boolean {
   const text = (key: string) => typeof profile[key] === 'string' && (profile[key] as string).trim().length > 0;
   return Boolean(text('name') && (text('headline') || text('bio')) && Array.isArray(profile.skills) && profile.skills.some(skill => typeof skill === 'string' && skill.trim()));

@@ -42,6 +42,21 @@ Support collections written in the same transaction: `productFeedbackDigests/{ha
 
 Retention: raw text for 18 months, enforced by Firestore TTL policies on `productFeedback.expiresAt` and `productFeedbackDigests.expiresAt` (see "Firestore resources" below). Account deletion: the site has no account deletion path yet (`docs/legal-data-audit.md`), so `eraseAccountFeedback(uid)` in `src/lib/feedback/service.ts` is ready but not wired. When a deletion or data-erasure path is built it must call it. It deletes the account's suggestions (text, notify email, author id), their digests and their supporter markers; the anonymous demand counters stay.
 
+## Ideas screen and votes
+
+Plan: `.claude/plans/04-12-26-Feature-Suggestions-Community-Votes.md`. Before the suggestion form the chat lists the backlog items already suggested, each with a thumbs-up that signed-in accounts can toggle. Guests see the list and the counts.
+
+- **Switch:** `runtimeSwitches/feedbackVotes` with `enabled: true`, opt-in like `feedback` (missing, unreadable or anything but `true` is off). It also requires `runtimeSwitches/feedback`: both endpoints answer 503 `FEATURE_OFF` unless both are on, and `GET /api/support` reports `feedbackVotes: true` only then. The budget guard does not touch it (no cost).
+- **Endpoints:** `GET /api/feedback/ideas` (operation `feedback.ideas`, optional sign-in, per-address burst limit 30 per minute and 120 per 10 minutes) returns `{ ideas, signedIn }`; `PUT /api/feedback/ideas/{id}/vote` (operation `feedback.vote`, active account, 30 per 10 minutes and 200 per day) takes `{ "supported": boolean }` and returns `{ id, supported, votes }`. A vote is idempotent: supporting twice or unsupporting when absent changes nothing.
+- **Which items:** status `candidate`, `proposed`, `approved` or `building`, with `effort.size` set (sized by Claude), not `hidden: true`, and a non-empty Hebrew `title` and `summary`. At most 30, ordered by votes, then demand, then newest. The shared list is cached 30 seconds per instance. An unknown, hidden, unsized or closed item answers 404.
+- **Data kept:** `productBacklogVotes/{voteId}` with `itemId`, `kind` (`member` when the account had an active trial or paid membership at vote time, else `account`) and `at`; `voteId` is `sha256('backlog-vote:' + itemId + ':' + sha256('uid:' + uid))`, so the document holds no account id, name, email or address. `productBacklog/{id}.votes` is `{ total, members, lastAt }`, written in the same transaction; an unvote decrements `members` by the stored `kind`. `demand` and `updatedAt` are never touched. `productBacklog/{id}.hidden: true` (set by Claude for spam or items made from Or's own requests) keeps an item off the screen.
+- **What is public:** only the item's Hebrew title and summary, its vote count, a stage chip (`approved`, `building` or open) and the viewer's own flag. Effort, risk, demand, category and English text never leave the server.
+- **Erasure:** `eraseAccountFeedback(uid)` also deletes the account's vote documents (recomputed for every backlog item). Counters stay, like `demand`.
+
+### Draft privacy paragraph (not yet on /privacy, waiting for Or)
+
+ברשימת הרעיונות שבצ׳אט מוצגים לכל המבקרים סיכומים קצרים של הצעות, שנכתבו בלי פרטים מזהים, ומספר התומכים בכל רעיון. כשאתם מחוברים ולוחצים 👍 על רעיון, אנחנו שומרים את הבחירה עם מזהה חשבון מגובב (hash) וסימון אם לחשבון יש חברות פעילה, כדי לספור כל חשבון פעם אחת ולתעדף מה לבנות. אפשר לבטל את התמיכה בכל עת בלחיצה נוספת.
+
 ## Triage and linking (Phase 3)
 
 Stage 1 of plan 6.1, in `src/lib/feedback/triage.ts`. No new scheduler job, no new infrastructure: the `feedbackTriage` job is written to the existing `supportSlackOutbox` in the same transaction as the suggestion, kicked after the response and picked up by the existing one-minute sweep if the kick was lost. It runs with or without Slack configured (every other job type still waits for Slack).

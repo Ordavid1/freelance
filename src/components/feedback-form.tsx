@@ -6,10 +6,10 @@ import { FEEDBACK_CONSENT_TEXT, FEEDBACK_CONSENT_VERSION, FEEDBACK_MAX_TEXT, FEE
 import { humanCheckHeaders } from '@/lib/security/human-token-client';
 import styles from './feedback-form.module.css';
 
-type Props = { initialEmail: string; contactEmail: string; onBack: () => void };
+type Props = { initialEmail: string; contactEmail: string; onBack: () => void; backLabel?: string };
 
 /** The feature suggestion view of the support chat panel. Rendered only while the `feedback` runtime switch is on. */
-export default function FeedbackForm({ initialEmail, contactEmail, onBack }: Props) {
+export default function FeedbackForm({ initialEmail, contactEmail, onBack, backLabel = 'חזרה לשיחה' }: Props) {
   const heading = useRef<HTMLHeadingElement>(null);
   // One id per suggestion: a retry after a dropped connection reuses it, so the server never stores it twice.
   const requestId = useRef<string | null>(null);
@@ -54,7 +54,7 @@ export default function FeedbackForm({ initialEmail, contactEmail, onBack }: Pro
 
   if (done) return <div className={styles.view}>
     <div className={styles.body}>
-      <button type="button" className={`${styles.link} ${styles.back}`} onClick={onBack}><span aria-hidden="true">→</span> חזרה לשיחה</button>
+      <button type="button" className={`${styles.link} ${styles.back}`} onClick={onBack}><span aria-hidden="true">→</span> {backLabel}</button>
       <div className={styles.thanks} role="status">
         <span className={styles.thanksMark} aria-hidden="true">✦</span>
         <h3 ref={heading} tabIndex={-1}>קיבלנו, תודה.</h3>
@@ -68,7 +68,7 @@ export default function FeedbackForm({ initialEmail, contactEmail, onBack }: Pro
 
   return <form className={styles.view} onSubmit={submit} noValidate>
     <div className={styles.body}>
-      <button type="button" className={`${styles.link} ${styles.back}`} onClick={onBack}><span aria-hidden="true">→</span> חזרה לשיחה</button>
+      <button type="button" className={`${styles.link} ${styles.back}`} onClick={onBack}><span aria-hidden="true">→</span> {backLabel}</button>
       <h3 ref={heading} tabIndex={-1} className={styles.title}>הצעת פיצ׳ר</h3>
       <p className={styles.lead}>מה היה עוזר לכם באתר? ספרו במילים שלכם, בלי צורך בניסוח מיוחד.</p>
       <label className={styles.field}>

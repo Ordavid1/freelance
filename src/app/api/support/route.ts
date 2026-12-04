@@ -20,7 +20,8 @@ export const GET = route('support.read', {}, async ({ user: viewer }) => {
         rotate = true;
       }
     }
-    const response = supportJson({ configured: Boolean(config), contact: conversation?.contact || { name: viewer?.name || '', email: viewer?.email || '' }, hasConversation: Boolean(conversation), feedback: await featureEnabled('feedback'), messages: conversation?.messages || [] });
+    const feedback = await featureEnabled('feedback');
+    const response = supportJson({ configured: Boolean(config), contact: conversation?.contact || { name: viewer?.name || '', email: viewer?.email || '' }, hasConversation: Boolean(conversation), feedback, feedbackVotes: feedback && await featureEnabled('feedbackVotes'), messages: conversation?.messages || [] });
     if (rotate) response.cookies.set(SUPPORT_COOKIE, newSupportToken(), { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/api/support', maxAge: 30 * 24 * 60 * 60 });
     return response;
   } catch (error) { return supportFailure(error); }
