@@ -53,7 +53,9 @@ Plan: `.claude/plans/04-12-26-Feature-Suggestions-Community-Votes.md`. Before th
 - **What is public:** only the item's Hebrew title and summary, its vote count, a stage chip (`approved`, `building` or open) and the viewer's own flag. Effort, risk, demand, category and English text never leave the server.
 - **Erasure:** `eraseAccountFeedback(uid)` also deletes the account's vote documents (recomputed for every backlog item). Counters stay, like `demand`.
 
-### Draft privacy paragraph (not yet on /privacy, waiting for Or)
+### Privacy text (on /privacy since 2026-12-04)
+
+Appended to the "הצעות לשיפור האתר" paragraph of `/privacy`:
 
 ברשימת הרעיונות שבצ׳אט מוצגים לכל המבקרים סיכומים קצרים של הצעות, שנכתבו בלי פרטים מזהים, ומספר התומכים בכל רעיון. כשאתם מחוברים ולוחצים 👍 על רעיון, אנחנו שומרים את הבחירה עם מזהה חשבון מגובב (hash) וסימון אם לחשבון יש חברות פעילה, כדי לספור כל חשבון פעם אחת ולתעדף מה לבנות. אפשר לבטל את התמיכה בכל עת בלחיצה נוספת.
 

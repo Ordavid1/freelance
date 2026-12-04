@@ -53,6 +53,13 @@ export const CHANGELOG_KIND_LABELS: Record<ChangelogKind, string> = { new: 'חד
 
 export const CHANGELOG_ENTRIES: readonly ChangelogEntry[] = [
   {
+    id: 'ideas-thumbs-up',
+    date: '2026-12-04',
+    kind: 'new',
+    title: { he: 'רעיונות שכבר הוצעו, עם 👍' },
+    body: { he: 'בצ׳אט התמיכה, "הצעת פיצ׳ר" מציגה קודם רעיונות שכבר הוצעו. מצאתם רעיון שמתאים לכם? לחצו 👍 כדי לתמוך בו, וכך נדע מה הכי חשוב לכם. התמיכה פתוחה למשתמשים מחוברים, ותמיד אפשר להציע גם רעיון חדש.' },
+  },
+  {
     id: 'deeper-profile-sources',
     date: '2026-12-02',
     kind: 'improved',
