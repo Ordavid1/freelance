@@ -87,5 +87,5 @@ The board (https://claude.ai/artifact/SeeBjiCkmPpdyMYCybUJXp, version 3) shows a
 - [x] Board side: 👍 column and order (04-12-26, artifact version 3); sync prompt updated.
 - [x] Build (switch off), 04-12-26: endpoints, ideas screen, tests (1,279 pass), typecheck, build, visual check on desktop and phone, code review fixes (membership dates read as Timestamps via `accessFromStored`, cache generation guard, screen-reader count, focus kept on toggle).
 - [x] Build PR #98 merged 04-12-26 (switch off).
-- [ ] Or approves the privacy sentence.
-- [ ] Go-live PR: `/privacy` paragraph, legal date, changelog entry; then `runtimeSwitches/feedbackVotes` `enabled: true`; live check.
+- [x] Or approved the privacy sentence (decision card, 04-12-26).
+- [x] Go-live PR #99 merged 04-12-26 (`/privacy` sentence, legal date 4 Dec, changelog); `runtimeSwitches/feedbackVotes` `enabled: true`; live check: support flag on, ideas list 200 with public fields only, guest vote 401, screen and sign-in note on phone and desktop. Backlog item marked shipped.
