@@ -245,7 +245,7 @@ test('the vote document has the plan fields and no account identity', async () =
   assert.match(id, /^[a-f0-9]{64}$/);
   const text = JSON.stringify([id, doc, backlog()[ITEM].votes]);
   assert.equal(text.includes('user-secret-uid'), false);
-  assert.equal(text.includes('example.net'), false);
+  assert.equal(text.includes('@'), false, 'no email address');
   assert.notEqual(votes.voteId('other', 'user-secret-uid'), id, 'the id is per item');
 });
 
