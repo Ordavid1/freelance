@@ -1,0 +1,35 @@
+/* Buttons carry two classes (.button + .primary, .vote + state): `.personal button { border: 0; background: none }` in studio.css would beat a single-class rule. */
+.view { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; background: #fbfcf8; }
+.body { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 18px 22px 12px; scrollbar-width: thin; scrollbar-color: #d8ddcd transparent; }
+.link.back { display: inline-flex; align-items: center; gap: 6px; margin: 0 0 14px; padding: 2px 0; border: 0; background: transparent; color: #4d553f; font: 500 12px/1.5 var(--font-hebrew); text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
+.title { margin: 0 0 6px; font-size: 22px; font-weight: 500; line-height: 1.3; letter-spacing: -.5px; outline: 0; color: var(--chat-ink, #151719); }
+.lead { margin: 0 0 16px; color: var(--chat-muted, #6b7065); font-size: 12px; line-height: 1.8; }
+.list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.card { padding: 12px 14px; border: 1px solid #e4e9d4; border-radius: 14px; background: #fff; }
+.cardMain { display: flex; align-items: flex-start; gap: 12px; }
+.cardText { display: grid; flex: 1 1 auto; min-width: 0; gap: 4px; justify-items: start; }
+.cardTitle { color: var(--chat-ink, #151719); font-size: 13px; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
+.summary { display: -webkit-box; margin: 0; overflow: hidden; color: var(--chat-muted, #6b7065); font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; }
+.chip { display: inline-block; margin-top: 2px; padding: 1px 9px; border: 1px solid #dfe5d1; border-radius: 999px; background: #f7f9ee; color: #4d553f; font-size: 11px; font-weight: 500; line-height: 1.7; }
+.chipBuilding { border-color: #c4df00; background: #f4fbc4; color: #333d1b; }
+.vote.vote { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; gap: 6px; min-width: 56px; min-height: 44px; padding: 0 12px; border: 1px solid #dfe5d1; border-radius: 12px; background: #fff; color: var(--chat-ink, #151719); font: 600 13px/1 var(--font-hebrew); cursor: pointer; transition: background .18s, border-color .18s; }
+.vote.vote:hover:not([aria-disabled]) { background: #f0f2e9; }
+.vote.voteOn { border-color: #c4df00; background: var(--chat-lime, #ceef00); }
+.vote.voteOn:hover:not([aria-disabled]) { background: #ddff16; }
+.vote[aria-disabled] { opacity: .6; cursor: progress; }
+.count { font-variant-numeric: tabular-nums; }
+.note { margin: 10px 0 0; padding: 8px 11px; border: 1px solid #e4e9d4; border-radius: 10px; background: #f7f9ee; color: #556040; font-size: 12px; line-height: 1.7; }
+.note a { color: #333d1b; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.skeleton { height: 78px; margin-bottom: 10px; border-radius: 14px; background: #eef1e4; }
+.footer { flex: 0 0 auto; padding: 12px 18px max(14px, env(safe-area-inset-bottom)); border-top: 1px solid #e6e9df; background: #fff; }
+.button.primary { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 44px; padding: 0 18px; border: 1px solid #c4df00; border-radius: 12px; background: #ceef00; color: #151719; font: 600 14px/1 var(--font-hebrew); cursor: pointer; transition: transform .18s, background .18s; }
+.button.primary:hover { background: #ddff16; transform: translateY(-1px); }
+.button:focus-visible, .link:focus-visible, .vote:focus-visible, .note a:focus-visible { outline: 2px solid #718500; outline-offset: 3px; }
+@media (prefers-reduced-motion: no-preference) {
+  .skeleton { animation: ideasPulse 1.4s ease-in-out infinite; }
+}
+@keyframes ideasPulse { 50% { opacity: .55; } }
+@media (prefers-reduced-motion: reduce) {
+  .button.primary, .vote.vote { transition: none; }
+  .button.primary:hover { transform: none; }
+}

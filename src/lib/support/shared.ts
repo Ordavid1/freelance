@@ -15,5 +15,7 @@ export type SupportSession = {
   hasConversation: boolean;
   /** Whether the feature suggestion form may be offered (runtimeSwitches/feedback). */
   feedback?: boolean;
+  /** Whether the ideas screen with thumbs-up comes before the suggestion form (runtimeSwitches/feedback and runtimeSwitches/feedbackVotes both on). */
+  feedbackVotes?: boolean;
   messages: SupportMessage[];
 };

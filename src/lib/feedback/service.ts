@@ -7,6 +7,7 @@ import { SupportError } from '@/lib/support/http';
 import { enqueueSlackJobs, kickSlackJobs } from '@/lib/support/slack/outbox';
 import { supportSlackConfig } from '@/lib/support/slack/config';
 import { supporterKey } from '@/lib/feedback/triage';
+import { eraseAccountVotes } from '@/lib/feedback/votes';
 import { FEEDBACK_CONSENT_VERSION, FEEDBACK_MAX_TEXT, FEEDBACK_MIN_TEXT, FEEDBACK_RETENTION_MONTHS } from '@/lib/feedback/shared';
 
 type Viewer = { uid: string } | null;
@@ -104,7 +105,7 @@ export async function submitFeedback(viewer: Viewer, authorKey: string, input: F
 
 /**
  * Erases everything the intake holds for an account: its suggestions (text, notify email, author id), their duplicate-detection
- * digests and the per-item supporter markers. Aggregate demand counters on backlog items stay (they carry no identity).
+ * digests, the per-item supporter markers and its thumbs-up votes on the ideas screen. Aggregate demand counters on backlog items stay (they carry no identity).
  * Call it from the account deletion path and from data-erasure requests (plan 5.5); the site has no such path yet.
  */
 export async function eraseAccountFeedback(uid: string): Promise<{ suggestions: number }> {
@@ -112,7 +113,11 @@ export async function eraseAccountFeedback(uid: string): Promise<{ suggestions: 
   let suggestions = 0;
   for (;;) {
     const batch = await db.collection('productFeedback').where('author.uid', '==', uid).limit(100).get();
-    if (batch.empty) return { suggestions };
+    if (batch.empty) {
+      // Votes are keyed by a hash of the account, so they are found by recomputing the id for every backlog item, not by query.
+      await eraseAccountVotes(uid);
+      return { suggestions };
+    }
     for (const doc of batch.docs) {
       const data = doc.data();
       const digests = await db.collection('productFeedbackDigests').where('feedbackId', '==', doc.id).get();

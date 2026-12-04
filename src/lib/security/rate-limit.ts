@@ -36,6 +36,8 @@ export const actionLimits = {
   'support.message': [{ windowMs: 10 * MINUTE, max: 10 }, { windowMs: DAY, max: 100 }],
   // Feature suggestions: a person rarely has more than a few ideas a day.
   'feedback.submit': [{ windowMs: 10 * MINUTE, max: 3 }, { windowMs: DAY, max: 10 }],
+  // Thumbs-up on the ideas screen: a toggle, so a person may change their mind, but never in bulk.
+  'feedback.vote': [{ windowMs: 10 * MINUTE, max: 30 }, { windowMs: DAY, max: 200 }],
 } as const;
 
 // Anonymous callers have no account, so their budget is per client address (see client-ip.ts: IPv4, or
