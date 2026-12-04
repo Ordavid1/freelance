@@ -26,7 +26,7 @@
   },
   "dependencies": {
     "@firebase/app": "0.14.9",
-    "@firebase/auth": "1.12.1",
+    "@firebase/auth": "1.13.11",
     "@google/genai": "^1.30.0",
     "@modelcontextprotocol/sdk": "1.32.2",
     "email-reply-parser": "^2.3.9",
