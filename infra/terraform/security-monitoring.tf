@@ -64,3 +64,26 @@ resource "google_monitoring_alert_policy" "server_errors" {
   }
   depends_on = [google_project_service.monitoring]
 }
+# Fires on the first structured ERROR event (jsonPayload.event, written by src/lib/observability/failure-log.ts), rate limited
+# to one email per 30 minutes. Created by hand on 2026-12-05; import before the next apply:
+# terraform import google_monitoring_alert_policy.first_error_event projects/<project>/alertPolicies/10031203218313919648
+resource "google_monitoring_alert_policy" "first_error_event" {
+  display_name          = "First integration or server error event"
+  combiner              = "OR"
+  notification_channels = distinct(concat(var.security_notification_channels, [google_monitoring_notification_channel.security_owner.name]))
+  conditions {
+    display_name = "Any structured ERROR event from freelance-engine"
+    condition_matched_log {
+      filter = "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"freelance-engine\" AND severity>=ERROR AND jsonPayload.event:*"
+    }
+  }
+  alert_strategy {
+    notification_rate_limit { period = "1800s" }
+    auto_close = "1800s"
+  }
+  documentation {
+    content   = "A structured ERROR event fired (jsonPayload.event, e.g. integration_oauth_failed, integration_unconfigured, route_server_error). Open Logs Explorer with this filter; fields: provider, stage, providerStatus, operation, path, status."
+    mime_type = "text/markdown"
+  }
+  depends_on = [google_project_service.monitoring]
+}
