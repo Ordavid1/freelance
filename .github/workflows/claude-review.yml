@@ -1,0 +1,68 @@
+name: Claude Review
+
+# Reviews every pull request with Claude, billed to Or's Claude subscription
+# (CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token`), not an API key.
+# Runs next to the Codex review; it does not gate merges.
+on:
+  pull_request:
+    types: [opened, synchronize, ready_for_review, reopened]
+
+concurrency:
+  group: claude-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    # Skip drafts, Dependabot PRs and PRs from forks: GitHub gives neither
+    # Dependabot nor fork runs the repository secrets, so they would fail.
+    if: >-
+      github.event.pull_request.draft == false &&
+      github.event.pull_request.user.login != 'dependabot[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 1
+
+      - uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1.0.296
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          track_progress: true
+          prompt: |
+            REPO: ${{ github.repository }}
+            PR NUMBER: ${{ github.event.pull_request.number }}
+
+            Review this pull request. The PR branch is checked out in the working directory.
+            This is Freelance Place, a Hebrew/RTL Next.js marketplace. Every merge to main
+            deploys straight to production, so this review is the last look before users see it.
+            Read AGENTS.md first: this Next.js version differs from what you know, so check
+            node_modules/next/dist/docs (or the code itself) before calling an API wrong.
+
+            Focus on real problems, root causes rather than symptoms:
+            - Bugs and regressions, including server/client component boundaries and
+              anything that breaks the Hebrew/RTL experience.
+            - Security: auth and session checks on every API route (src/lib/auth),
+              authorization of who may read or change a record, secrets staying
+              server-side (no secret in NEXT_PUBLIC_* or client bundles), input validation,
+              CSP and headers, and anything that leaks user data.
+            - Billing (src/lib/billing, Cardcom): charges, trials and membership state
+              must stay correct and idempotent.
+            - Data: Firestore reads/writes that change the shape of existing documents
+              without handling old data, and missing indexes.
+            - Infrastructure (infra/terraform, .github/workflows, deploy/): changes that
+              alter production, IAM or the deploy pipeline.
+            - Hard-coded URLs, model names or one-off special cases where shared config
+              or a general solution exists.
+            Skip style nits unless they hide a bug. If nothing is wrong, say so briefly.
+
+            Use `mcp__github_inline_comment__create_inline_comment` (with `confirmed: true`)
+            for specific lines, and `gh pr comment` for one short summary.
+            Only post GitHub comments; don't reply with review text as a message.
+          claude_args: |
+            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*)"
