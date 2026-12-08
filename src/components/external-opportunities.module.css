@@ -1,0 +1,22 @@
+/* Neutral on purpose (no lime, no red): these are not platform projects. Buttons use doubled classes to beat studio.css button resets. */
+.section { display: grid; gap: 12px; margin-block: 28px 8px; padding-block-start: 20px; border-block-start: 1px solid #e4e7dc; }
+.heading { margin: 0; color: var(--chat-ink, #151719); font-size: 18px; font-weight: 600; line-height: 1.4; outline: 0; }
+.intro { margin: 0; color: #5f6558; font-size: 13px; line-height: 1.7; }
+.filters { display: grid; gap: 8px; }
+.chipRow { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip.chip { min-height: 36px; padding: 0 14px; border: 1px solid #d9ddd0; border-radius: 999px; background: #fff; color: #3f4537; font: 500 12px/1 var(--font-hebrew); cursor: pointer; transition: background .18s, border-color .18s; }
+.chip.chip:hover { background: #f2f4ec; }
+.chip.chip[aria-pressed='true'] { border-color: #3f4537; background: #3f4537; color: #fff; }
+.list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.item { min-width: 0; }
+.more.more { justify-self: center; min-height: 44px; padding: 0 26px; border: 1px solid #c9cdbf; border-radius: 12px; background: #fff; color: #2b2f26; font: 600 13px/1 var(--font-hebrew); cursor: pointer; transition: background .18s; }
+.more.more:hover { background: #f2f4ec; }
+.sources { margin: 0; color: #6b7065; font-size: 12px; line-height: 1.8; }
+.sources a { color: #3f4537; text-decoration: underline; text-underline-offset: 3px; }
+.chip.chip:focus-visible, .more.more:focus-visible, .sources a:focus-visible { outline: 2px solid #4d553f; outline-offset: 3px; }
+@media (min-width: 900px) {
+  .list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chip.chip, .more.more { transition: none; }
+}

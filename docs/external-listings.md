@@ -97,7 +97,7 @@ All four run with `node --experimental-transform-types`; the npm names are `exte
 | `list [--status held\|active] [--reason <code>] [--audit]` | listings for review; `--audit` shows the auto-published sample waiting for the weekly audit |
 | `approve <slug...>` | publish held listings whose holds are all approvable; counts toward `trust.reviewed` |
 | `reject <slug...>` | suppress and delete |
-| `restore <slug>` | remove the suppression only; the listing returns on the next run if still in the feed |
+| `restore <slug>` | remove the suppression and delete a blanked takedown shell, so the listing starts clean; it returns on the next run if still in the feed |
 | `remove <slug> --reason "..."` | take a listing down (blank text and pay, `removed`, suppression) |
 | `audit <slug...> --result ok\|bad` | close the weekly audit sample: `ok` marks it; `bad` removes the listing and turns `trust.autoPublish` off in the same transaction (turning it back on stays behind the eval and 25-reviewed gate) |
 | `reports` | open reports |
@@ -125,9 +125,27 @@ Structured JSON lines; counts and ids only, never listing text.
 
 Also logged, lower priority: `external_classify_failed` (model calls failed in a run), `external_item_failed` (one listing failed), `external_revalidate_failed`, `external_report_failed` and `external_ingest_failed` (route-level 503).
 
+## Section and card (slice 3)
+
+Where each piece is:
+
+| Piece | File |
+| --- | --- |
+| Read route, signed-in, `Cache-Control: private, no-store`, `{ items, sources }` | `src/app/api/external/projects/route.ts` (operation `externalProject.list`, burst limit `external.list` 30 a minute and 120 per ten minutes) |
+| Section (client; fetches once after mount; filters in the browser; 12 cards then "הצג עוד") | `src/components/external-opportunities.tsx`, pure helpers in `src/lib/external/section-model.ts` |
+| Card | `src/components/external-project-card.tsx` |
+| Report dialog (posts to `POST /api/external/report` with the `external_report` human check) | `src/components/external-report-dialog.tsx`, pure helpers in `src/lib/external/report-form.ts` |
+| Every visible Hebrew string and every analytics id | `src/components/external-opportunities-copy.ts` |
+
+What keeps it dark: the route answers `{ items: [], sources: [] }` while the `externalListings` switch is off, no source is live, a source is stale or its licence fails (the reader does all of that); the section renders nothing at all for an empty list, a failed fetch or a 401 (no heading, no live region); `workspace-home.tsx` adds one element, `{signedIn&&!viewingOwn&&<ExternalOpportunities/>}`, below the native list, so a guest never loads it and a crawler never sees it. The section never imports `@/lib/projects/feed`, so no counter includes it. Only the route imports the reader (isolation test).
+
+Seeing it locally with synthetic data: the section accepts an `initialData` prop and skips the fetch. Render `<ExternalOpportunities initialData={{ items, sources }} />` in a throwaway page (not committed) with invented listings; the mock-ups of this slice were made that way. Never put real feed text in a repository.
+
+**The Hebrew copy is a draft until Or approves it.** The file header says so. It uses the plan's sentences verbatim; the terms and privacy sentences are Or's and are not written there.
+
 ## Deliberately not built
 
-- Pages, components, analytics events and the reader's callers (slice 3).
+- Navigation, landing page, footer, sitemap, `llms`, JSON-LD and MCP entries for the section (the section is only in the signed-in workspace).
 - MCP tools for external listings.
 - The Cloud Scheduler job, Terraform, secrets and environment variables, including `EXTERNAL_INGEST_SCHEDULER_EMAIL`.
 - Firestore rules, composite indexes and TTL policies for the new collections.
