@@ -1,6 +1,6 @@
 # External projects: outreach drafts (07-12-26)
 
-Status: **drafts only. Nothing was sent.** They are written for Or to review, edit and send, or to name who sends. This file belongs to `07-12-26-External-Projects-Aggregation.md` (section 10, the asks A1 to A8; D16, D17 and D18; section 20).
+Status: **drafts only. Nothing was sent, and on 08-12-26 08:22 Or asked that no email be sent (Draft 3 is withdrawn).** They are written for Or to review, edit and send, or to name who sends. This file belongs to `07-12-26-External-Projects-Aggregation.md` (section 10, the asks A1 to A8; D16, D17 and D18; section 20).
 
 Rules that apply to every draft:
 
@@ -52,7 +52,9 @@ Freelance Place היא פלטפורמה בעברית שמחברת בין עסק�
 בכבוד רב,
 [שם, תפקיד, פרטי קשר]
 
-## Draft 3: DrushimAvodot's operator (A1, D16)
+## Draft 3: DrushimAvodot's operator (A1, D16), withdrawn
+
+**Withdrawn 08-12-26 08:22.** Or: "i don't want any email sent just get the job done if its allowed". This draft is not to be sent, and the email card that was posted stays unsent. It is kept as a record only; the feed is used on its own published terms (plan section 23).
 
 The one email that D16 asks for. The recipient is the team address that the operator's terms page links. **Refined on 08-12-26 and posted to Or as an email card** (the text below is what the card carries; Or presses Send, and nothing has been sent). Changes from the first version: it names the feed's own title (the partner jobs feed), says plainly that nothing from the feed is shown before the operator replies, and is signed by Or.
 
