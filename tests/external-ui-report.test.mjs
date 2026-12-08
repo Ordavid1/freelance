@@ -43,7 +43,8 @@ test('dialog markup: role, label, fields, retention, analytics id', () => {
   assert.match(html, /role="dialog"/);
   assert.match(html, /aria-modal="true"/);
   const labelled = html.match(/aria-labelledby="([^"]+)"/)[1];
-  assert.match(html, new RegExp(`<h2[^>]*id="${labelled.replace(/[:]/g, '\\$&')}"[^>]*tabindex="-1"`, 'i'));
+  const heading = html.match(/<h2[^>]*>/i)[0];
+  assert.ok(heading.includes(`id="${labelled}"`) && /tabindex="-1"/i.test(heading), 'the heading is the labelled, focusable element');
   assert.equal((html.match(/type="radio"/g) ?? []).length, 3);
   assert.equal(html.split(DIALOG_COPY.retention).length, 2);
   assert.match(html, new RegExp(`data-analytics-id="${ANALYTICS_IDS.reportSend}"`));

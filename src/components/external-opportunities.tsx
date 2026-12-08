@@ -18,9 +18,9 @@ function ChipRow({ options, selected, label, onSelect }: ChipRowProps) {
   if (options.length === 0) return null;
   return (
     <div className={styles.chipRow}>
-      <button type="button" className={`${styles.chip} ${styles.chip}`} aria-pressed={selected === null} onClick={() => onSelect(null)}>{SECTION_COPY.allFilter}</button>
+      <button type="button" className={`${styles.chip}`} aria-pressed={selected === null} onClick={() => onSelect(null)}>{SECTION_COPY.allFilter}</button>
       {options.map((value) => (
-        <button key={value} type="button" className={`${styles.chip} ${styles.chip}`} aria-pressed={selected === value} onClick={() => onSelect(selected === value ? null : value)}>{label(value)}</button>
+        <button key={value} type="button" className={`${styles.chip}`} aria-pressed={selected === value} onClick={() => onSelect(selected === value ? null : value)}>{label(value)}</button>
       ))}
     </div>
   );
@@ -40,10 +40,13 @@ export default function ExternalOpportunities({ initialData }: { initialData?: S
   useEffect(() => {
     if (initialData) return;
     const controller = new AbortController();
-    void loadSection(fetch, AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)])).then((loaded) => {
+    // A plain timer instead of AbortSignal.any, which older browsers lack; a timeout aborts and the section stays empty.
+    const timer = setTimeout(() => controller.abort(), 15_000);
+    void loadSection(fetch, controller.signal).then((loaded) => {
+      clearTimeout(timer);
       if (!controller.signal.aborted) setData(loaded);
     });
-    return () => controller.abort();
+    return () => { clearTimeout(timer); controller.abort(); };
   }, [initialData]);
 
   const openReport = useCallback((item: ExternalProject, from: HTMLElement) => { trigger.current = from; setReport(item); }, []);
@@ -77,7 +80,7 @@ export default function ExternalOpportunities({ initialData }: { initialData?: S
         ))}
       </ul>
       {hasMore(visible.length, filtered.length) ? (
-        <button type="button" className={`${styles.more} ${styles.more}`} data-analytics-id={ANALYTICS_IDS.showMore} onClick={() => setShown((current) => nextShown(current, filtered.length))}>{SECTION_COPY.showMore}</button>
+        <button type="button" className={`${styles.more}`} data-analytics-id={ANALYTICS_IDS.showMore} onClick={() => setShown((current) => nextShown(current, filtered.length))}>{SECTION_COPY.showMore}</button>
       ) : null}
       {data.sources.length > 0 ? (
         <p className={styles.sources}>
