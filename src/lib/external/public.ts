@@ -1,7 +1,9 @@
 // Public view of a stored listing. Pure: no Firestore, no server-only. The public shape is built field by field,
 // never by spreading the stored document, so classification detail, hold reasons, hashes, the fingerprint and
 // audit marks cannot reach a card even if the stored shape grows.
-import type { SourceLicence } from './licence.ts';
+import type { SourceAdapter, SourceLicence } from './licence.ts';
+import { isHostAllowedForSource } from './policy.ts';
+import { validateAdapter } from './registry.ts';
 import type { StoredListing, StoredSource } from './store.ts';
 import { externalSlug } from './types.ts';
 import type { ExternalPay, ExternalProject } from './types.ts';
@@ -22,6 +24,16 @@ export function sourceIsLive(source: StoredSource | null | undefined, licence: P
   const last = source.lastCompletePullAt;
   if (typeof last !== 'number' || !Number.isFinite(last)) return false;
   return now - last <= 3 * licence.minIntervalMinutes * 60_000;
+}
+
+/** Read-time licence check: any problem with the adapter now (stale evidence, a blocked host) hides the whole source. */
+export function adapterIsServable(adapter: Pick<SourceAdapter, 'id' | 'licence' | 'hosts'> & Partial<SourceAdapter>, now: number): boolean {
+  return validateAdapter(adapter as SourceAdapter, { now }).length === 0;
+}
+
+/** Read-time original-source rule: the stored link must still be an https page on one of the adapter's allowed, unblocked hosts. */
+export function linkIsAllowed(listing: Pick<StoredListing, 'sourceUrl'>, adapter: Pick<SourceAdapter, 'hosts'>): boolean {
+  return typeof listing.sourceUrl === 'string' && isHostAllowedForSource(listing.sourceUrl, adapter.hosts);
 }
 
 function publicPay(pay: ExternalPay | undefined): ExternalPay | undefined {

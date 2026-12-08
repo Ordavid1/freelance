@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import * as zod from 'zod';
 import { loadModule } from './helpers/load-ts.mjs';
 import { createFakeFirestore } from './helpers/fake-firestore.mjs';
 import { DAY, NOW, storedListing, storedSource } from './helpers/external-fixtures.mjs';
@@ -9,7 +10,10 @@ const SRC = 'drushimavodot';
 const id = (externalId) => `${SRC}__${createHash('sha1').update(externalId).digest('hex')}`;
 
 function setup({ on = true, source = storedSource(), listings = [], now = NOW } = {}) {
-  const seed = { externalProjects: Object.fromEntries(listings.map((listing) => [id(listing.externalId), listing])) };
+  // The real registry is used (the reader checks the real adapter's licence and hosts at read time), so a fixture listing
+  // that keeps the default example link is moved onto the adapter's own host.
+  const onOwnHost = (listing) => (listing.sourceUrl === storedListing().sourceUrl ? { ...listing, sourceUrl: `https://www.drushimavodot.co.il/job/${listing.externalId}` } : listing);
+  const seed = { externalProjects: Object.fromEntries(listings.map((listing) => [id(listing.externalId), onOwnHost(listing)])) };
   if (source) seed.externalSources = { [SRC]: source };
   const db = createFakeFirestore(seed);
   const cache = [];
@@ -17,15 +21,16 @@ function setup({ on = true, source = storedSource(), listings = [], now = NOW } 
   const mod = loadModule('src/lib/db/external-projects.ts', {
     globals: { Date: new Proxy(Date, { get: (target, key) => (key === 'now' ? clock.now : target[key]) }) },
     stubs: {
+      zod: { ...zod, z: zod.z ?? zod },
       'node:crypto': { createHash },
       'next/cache': { unstable_cache: (fn, keys, options) => { cache.push({ keys, options }); return fn; } },
       '@/lib/db/firestore': { firestore: () => db },
       '@/lib/security/runtime-switch': { featureEnabled: async (feature) => { assert.equal(feature, 'externalListings'); return on; } },
-      '@/lib/external/registry': { ADAPTERS: [{ id: SRC, name: 'x', licence: { minIntervalMinutes: 60 } }] },
     },
   });
   return { mod, db, cache };
 }
+const MIN = 60 * 60_000; // the real adapter's minIntervalMinutes is asserted below
 const list = (n, overrides = (i) => ({})) => Array.from({ length: n }, (_, i) => storedListing({ externalId: `e${i}`, postedAt: NOW - i * 1000, fingerprint: `f${i}`, ...overrides(i) }));
 
 test('the cache is tagged external-projects and revalidates every 120 seconds', () => {
@@ -96,4 +101,50 @@ test('the reader reads with one equality query per collection and leaks no inter
   const result = await mod.listExternalProjects();
   assert.equal(JSON.stringify(result).includes('SENTINEL'), false);
   assert.deepEqual(db.queries, [{ collection: 'externalProjects', filters: [['sourceId', '==']], orderBy: null }]);
+});
+
+test('the adapter polling interval the staleness tests rely on is 60 minutes', async () => {
+  const { adapter } = await import('../src/lib/external/sources/drushimavodot.ts');
+  assert.equal(adapter.licence.minIntervalMinutes, 60);
+});
+
+test('foreign host and blocked host item dropped: a stored link on another host, a blocked host, http or credentials never reaches the reader output', async () => {
+  const bad = {
+    foreign: 'https://other.example.org/job/1',
+    blockedBoard: 'https://www.drushim.co.il/job/1',
+    blockedSubdomain: 'https://jobs.upwork.com/x',
+    http: 'http://www.drushimavodot.co.il/job/1',
+    credentials: 'https://user:pass@www.drushimavodot.co.il/job/1',
+    withPort: 'https://www.drushimavodot.co.il:8443/job/1',
+    lookalike: 'https://www.drushimavodot.co.il.evil.example/job/1',
+    notAUrl: 'not a url',
+  };
+  const listings = [storedListing({ externalId: 'good', fingerprint: 'g', sourceUrl: 'https://www.drushimavodot.co.il/job/good' }),
+    ...Object.entries(bad).map(([name, sourceUrl], i) => storedListing({ externalId: name, fingerprint: `b${i}`, sourceUrl }))];
+  const { mod } = setup({ listings });
+  const result = await mod.listExternalProjects();
+  assert.deepEqual(Array.from(result.items, (item) => item.slug), ['ext:drushimavodot:good']);
+  const text = JSON.stringify(result);
+  for (const url of Object.values(bad)) assert.equal(text.includes(url), false, url);
+});
+
+test('stale-licence adapter hides the source: evidence older than 90 days at read time returns nothing, 90 days exactly still shows', async () => {
+  const { adapter } = await import('../src/lib/external/sources/drushimavodot.ts');
+  const checked = Date.parse(`${adapter.licence.checkedOn}T00:00:00Z`);
+  const listings = list(2, () => ({ expiresAt: NOW + 200 * DAY }));
+  for (const [now, expected] of [[checked + 90 * DAY, 2], [checked + 91 * DAY, 0]]) {
+    const { mod } = setup({ listings, now, source: storedSource({ lastCompletePullAt: now - 1000 }) });
+    const result = await mod.listExternalProjects();
+    assert.equal(result.items.length, expected, `now = checked + ${(now - checked) / DAY} days`);
+    assert.equal(result.sources.length, expected === 0 ? 0 : 1);
+  }
+});
+
+test('staleness boundary: a pull exactly 3 * minIntervalMinutes old is still shown, one millisecond older hides the source', async () => {
+  const limit = 3 * 60 * 60_000;
+  const shown = setup({ listings: list(2), source: storedSource({ lastCompletePullAt: NOW - limit }) });
+  assert.equal((await shown.mod.listExternalProjects()).items.length, 2);
+  const hidden = setup({ listings: list(2), source: storedSource({ lastCompletePullAt: NOW - limit - 1 }) });
+  const result = await hidden.mod.listExternalProjects();
+  assert.deepEqual(JSON.parse(JSON.stringify({ items: result.items, sources: result.sources })), { items: [], sources: [] });
 });

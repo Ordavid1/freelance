@@ -2,7 +2,7 @@ import 'server-only';
 import { unstable_cache } from 'next/cache';
 import { firestore } from '@/lib/db/firestore';
 import { ADAPTERS } from '@/lib/external/registry';
-import { isVisible, sourceIsLive, toExternalProject } from '@/lib/external/public';
+import { adapterIsServable, isVisible, linkIsAllowed, sourceIsLive, toExternalProject } from '@/lib/external/public';
 import { EXTERNAL_PROJECTS_TAG, getSource, loadListings } from '@/lib/external/store';
 import type { ExternalProject } from '@/lib/external/types';
 import { featureEnabled } from '@/lib/security/runtime-switch';
@@ -25,6 +25,9 @@ async function readExternalProjects(): Promise<ExternalProjectsResult> {
   const items: ExternalProject[] = [];
   const sources: ExternalProjectsResult['sources'] = [];
   for (const adapter of ADAPTERS) {
+    // The licence and the host policy are checked again here, inside the cached function, so a stale or blocked
+    // adapter disappears within one cache period without waiting for a run.
+    if (!adapterIsServable(adapter, now)) continue;
     const source = await getSource(db, adapter.id);
     if (!source || !sourceIsLive(source, adapter.licence, now)) continue;
     // The attribution is the source's own, as its latest response gave it; without it nothing is shown.
@@ -33,6 +36,7 @@ async function readExternalProjects(): Promise<ExternalProjectsResult> {
     sources.push({ id: adapter.id, name: attribution.name, url: attribution.url });
     for (const { listing } of await loadListings(db, adapter.id)) {
       if (!isVisible(listing, now)) continue;
+      if (!linkIsAllowed(listing, adapter)) continue;
       const project = toExternalProject(listing, attribution);
       if (project) items.push(project);
     }

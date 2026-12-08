@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DAY, NOW, storedListing, storedSource } from './helpers/external-fixtures.mjs';
-import { isVisible, sourceIsLive, toExternalProject } from '../src/lib/external/public.ts';
+import { adapterIsServable, isVisible, linkIsAllowed, sourceIsLive, toExternalProject } from '../src/lib/external/public.ts';
 
 const SOURCE = { name: 'Example Board', url: 'https://example.test/' };
 const LICENCE = { minIntervalMinutes: 60 };
@@ -68,4 +68,20 @@ test('sourceIsLive: each reason to be false, and the staleness boundary of 3 int
   assert.equal(sourceIsLive(storedSource({ lastCompletePullAt: NOW - 180 * 60_000 - 1 }), LICENCE, NOW), false);
   assert.equal(sourceIsLive(storedSource({ lastCompletePullAt: NOW - DAY }), LICENCE, NOW), false);
   assert.equal(sourceIsLive(storedSource({ lastCompletePullAt: NOW - 100 * 60_000 }), { minIntervalMinutes: 30 }, NOW), false, 'the limit follows the licence');
+});
+
+test('linkIsAllowed: only an https link on an allowed, unblocked adapter host', () => {
+  const adapter = { hosts: ['www.drushimavodot.co.il'] };
+  const url = (sourceUrl) => linkIsAllowed({ sourceUrl }, adapter);
+  assert.equal(url('https://www.drushimavodot.co.il/job/1'), true);
+  for (const bad of ['https://other.example.org/x', 'https://www.drushim.co.il/x', 'http://www.drushimavodot.co.il/x', 'https://u:p@www.drushimavodot.co.il/x', 'nope', undefined]) assert.equal(url(bad), false, String(bad));
+  assert.equal(linkIsAllowed({ sourceUrl: 'https://www.drushim.co.il/x' }, { hosts: ['www.drushim.co.il'] }), false, 'a blocked host is refused even when the adapter lists it');
+});
+
+test('adapterIsServable: true for the registered adapter, false once its evidence is stale or a host is blocked', async () => {
+  const { adapter } = await import('../src/lib/external/sources/drushimavodot.ts');
+  const checked = Date.parse(`${adapter.licence.checkedOn}T00:00:00Z`);
+  assert.equal(adapterIsServable(adapter, checked + DAY), true);
+  assert.equal(adapterIsServable(adapter, checked + 91 * DAY), false);
+  assert.equal(adapterIsServable({ ...adapter, hosts: ['www.drushim.co.il'] }, checked + DAY), false);
 });

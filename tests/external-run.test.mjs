@@ -4,6 +4,7 @@ import { createFakeFirestore } from './helpers/fake-firestore.mjs';
 import { runSource, runDueSources } from '../src/lib/external/run.ts';
 import { listingDocId } from '../src/lib/external/store.ts';
 import { adapter } from '../src/lib/external/sources/drushimavodot.ts';
+import { isVisible, sourceIsLive, toExternalProject } from '../src/lib/external/public.ts';
 import { ImportError } from '../src/lib/imports/errors.ts';
 
 const NOW = Date.parse('2026-12-08T12:00:00Z');
@@ -468,4 +469,22 @@ test('queries stay single-field: no run needs a composite index', async () => {
   const w = world({ feed: jobs(3) });
   await w.run();
   for (const q of w.db.queries) assert.ok(q.filters.length <= 1 && q.orderBy === null, JSON.stringify(q));
+});
+
+test('first run on a fresh source with autoPublish false leaves every listing held as review-required, none active, and the reader returns nothing', async () => {
+  const w = world({ feed: jobs(5), source: { trust: { reviewed: 0, autoPublish: false } } });
+  const summary = await w.run();
+  assert.equal(summary.published, 0);
+  assert.equal(summary.held, 5);
+  const stored = Object.values(w.listings());
+  assert.equal(stored.length, 5);
+  for (const l of stored) {
+    assert.equal(l.status, 'held');
+    assert.ok(l.hold.reasons.includes('review-required'), JSON.stringify(l.hold));
+  }
+  assert.equal(stored.filter((l) => l.status === 'active').length, 0);
+  // What listExternalProjects does with these documents, through its pure pieces: the source is live, yet nothing is visible.
+  assert.equal(sourceIsLive(w.source(), adapter.licence, NOW), true);
+  const shown = stored.filter((l) => isVisible(l, NOW)).map((l) => toExternalProject(l, w.source().attribution)).filter(Boolean);
+  assert.deepEqual(shown, []);
 });

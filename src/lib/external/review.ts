@@ -6,6 +6,7 @@
 // (`actorUid: script:<actor>`, like scripts/headhunters/review.ts) in the same transaction as the change.
 import type { Firestore } from 'firebase-admin/firestore';
 import { EXTERNAL_CLASSIFY_PROMPT_VERSION } from './classify.ts';
+import { REVIEW_APPROVABLE } from './decide.ts';
 import { meetsThresholds, type EvalMetrics } from './eval.ts';
 import { getAdapter } from './registry.ts';
 import {
@@ -20,9 +21,9 @@ export const AUDIT_COLLECTION = 'securityAuditEvents';
 /**
  * The holds a person may approve: the three that mean "a human should look". Every other hold encodes one of Or's
  * rules (unclassified, kind-mismatch, out-of-scope, market-not-israel, anonymous-recipient, prefilter:*) and stays
- * until the underlying fact changes. Same literal as decide.ts; to be deduplicated once both files exist.
+ * until the underlying fact changes. Defined in decide.ts and re-exported here.
  */
-export const REVIEW_APPROVABLE = ['review-required', 'low-confidence', 'flagged'] as const;
+export { REVIEW_APPROVABLE };
 /** Reviewed decisions needed before `--auto-publish on` is even considered. */
 export const MIN_REVIEWED_FOR_AUTOPUBLISH = 25;
 /** About 5% of auto-published listings are sampled for the weekly audit. */
