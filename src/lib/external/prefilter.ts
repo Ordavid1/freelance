@@ -26,6 +26,12 @@ export type PrefilterPolicy = {
   marketHint: ExternalMarket;
   /** True when the source's remote flag is a real work-mode signal (a missing flag still never means on-site). */
   remoteIsWorkMode: boolean;
+  /**
+   * Lowest figure that can honestly be shown as a monthly pay. Some feeds mix hourly and per-job rates into the same
+   * salary field, so a pay is built only when every figure present is at or above this floor; otherwise it is dropped
+   * (and counted), never shown as "per month".
+   */
+  monthlyPayFloor: number;
 };
 
 export const DEFAULT_PREFILTER_LIMITS = { maxAgeDays: 90, maxLifetimeDays: 30, maxScrubRemovals: 5 } as const;
@@ -33,7 +39,7 @@ export const DEFAULT_PREFILTER_LIMITS = { maxAgeDays: 90, maxLifetimeDays: 30, m
 export type PrefilterContext = { sourceId: ExternalSourceId; now: number; seen: SeenSet };
 
 export type PrefilterResult =
-  | { outcome: 'candidate'; candidate: ExternalCandidate }
+  | { outcome: 'candidate'; candidate: ExternalCandidate; payDropped?: boolean }
   | { outcome: 'drop'; reason: PrefilterReason };
 
 const DAY_MS = 86_400_000;
@@ -73,10 +79,14 @@ export function prefilter(listing: NormalisedListing, policy: PrefilterPolicy, c
   // 6 candidate
   const workMode: ExternalWorkMode = policy.remoteIsWorkMode && listing.remote === true ? 'remote' : 'unknown';
   let pay: ExternalPay | undefined;
+  let payDropped = false;
   if (listing.salaryMin !== null || listing.salaryMax !== null) {
-    pay = { currency: 'ILS', period: 'month' };
-    if (listing.salaryMin !== null) pay.min = listing.salaryMin;
-    if (listing.salaryMax !== null) pay.max = listing.salaryMax;
+    const figures = [listing.salaryMin, listing.salaryMax].filter((value): value is number => value !== null);
+    if (figures.every((value) => value >= policy.monthlyPayFloor)) {
+      pay = { currency: 'ILS', period: 'month' };
+      if (listing.salaryMin !== null) pay.min = listing.salaryMin;
+      if (listing.salaryMax !== null) pay.max = listing.salaryMax;
+    } else payDropped = true;
   }
   const expiresAt = Math.min(listing.expiresAt ?? Infinity, ctx.now + policy.maxLifetimeDays * DAY_MS);
 
@@ -99,16 +109,16 @@ export function prefilter(listing: NormalisedListing, policy: PrefilterPolicy, c
     contentHash: listing.contentHash,
     fingerprint: fp,
   };
-  return { outcome: 'candidate', candidate };
+  return { outcome: 'candidate', candidate, ...(payDropped ? { payDropped } : {}) };
 }
 
-export type PrefilterReport = { candidates: number; dropped: Record<PrefilterReason, number> };
+export type PrefilterReport = { candidates: number; payDropped: number; dropped: Record<PrefilterReason, number> };
 
 export function createPrefilterReport(): PrefilterReport {
-  return { candidates: 0, dropped: { expired: 0, 'not-freelance-type': 0, 'anonymous-recipient': 0, 'unsafe-text': 0, duplicate: 0 } };
+  return { candidates: 0, payDropped: 0, dropped: { expired: 0, 'not-freelance-type': 0, 'anonymous-recipient': 0, 'unsafe-text': 0, duplicate: 0 } };
 }
 
 export function tallyPrefilter(report: PrefilterReport, result: PrefilterResult): void {
-  if (result.outcome === 'candidate') report.candidates++;
+  if (result.outcome === 'candidate') { report.candidates++; if (result.payDropped) report.payDropped++; }
   else report.dropped[result.reason]++;
 }

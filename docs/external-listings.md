@@ -35,6 +35,7 @@ All collections are written by the Admin SDK only.
 - `externalProjects/{id}`: one listing per source and external id: public text (title, organisation, location, a scrubbed verbatim excerpt), `sourceUrl`, status (`held`, `active`, `expired`, `removed`, `claimed`), the stored classification (prompt version, model, answers, confidence), hold reasons, review mark, content hash and fingerprint. No contact details: emails, phones, links and handles are scrubbed before storage.
 - `externalSources/{id}`: `enabled`, pause reason, failure count, lease, `nextDueAt`, last complete count, `trust` (reviewed count, `autoPublish`), `eval`, `lastRun` counts, attribution.
 - `externalRuns/{id}`: counts and token totals of each run. No listing text.
+- **Pay** is shown only when every figure the source published is at or above the source's `monthlyPayFloor` (DrushimAvodot 3000): the feed mixes hourly and per-job rates into its salary field, so a lower figure is dropped, never shown as "per month". The listing itself is kept; the dry-run report counts the dropped figures as `payDropped`.
 - `externalSuppressions/{id}`: id, source, reason (`rejected`, `takedown`, `claimed`), time and who. A suppression blocks any later write of that listing and is not swept.
 - `externalReports/{id}`: slug, kind (`removal`, `claim`, `correction`), the reporter's message and optional contact as typed, status.
 - `securityAuditEvents`: one record per committed review action (`actorUid: script:<actor>`).
