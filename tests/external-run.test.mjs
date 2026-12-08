@@ -1,0 +1,471 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createFakeFirestore } from './helpers/fake-firestore.mjs';
+import { runSource, runDueSources } from '../src/lib/external/run.ts';
+import { listingDocId } from '../src/lib/external/store.ts';
+import { adapter } from '../src/lib/external/sources/drushimavodot.ts';
+import { ImportError } from '../src/lib/imports/errors.ts';
+
+const NOW = Date.parse('2026-12-08T12:00:00Z');
+const DAY = 86_400_000;
+const HOUR = 3_600_000;
+const SRC = 'drushimavodot';
+const ATTRIBUTION = { name: 'Test Board', url: 'https://www.drushimavodot.co.il/' };
+const GOOD = { kind: 'freelance', market: 'israel', workMode: 'remote', recipientNamed: true, category: 'design', language: 'he', flags: [], confidence: 0.95 };
+const idOf = (externalId) => listingDocId(SRC, externalId);
+
+/** Synthetic feed job; title, company and body carry a marker so a leak is easy to find. */
+function job(n, over = {}) {
+  return {
+    id: `j${n}`, title: `SECRET-TITLE-${n}`, company: `SECRET-ORG-${n}`, location: 'Tel Aviv', category: 'cat', employment_type: 'פרילנס',
+    remote_work: true, description: `SECRET-BODY-${n} plain text`, published_at: new Date(NOW - 2 * DAY).toISOString(), updated_at: null,
+    expires_at: new Date(NOW + 10 * DAY).toISOString(), url: `https://www.drushimavodot.co.il/job/j${n}?utm_source=partner`, ...over,
+  };
+}
+const jobs = (count, from = 1) => Array.from({ length: count }, (_, i) => job(from + i));
+
+function world({ source = {}, feed = [], seed = {} } = {}) {
+  const w = {
+    t: NOW, feed, total: null, fetchCalls: 0, fetchError: null, classifyCalls: [], answers: {}, failWith: null,
+    active: 0, maxActive: 0, onClassify: null, logs: [], revalidated: 0, ids: 0,
+    db: createFakeFirestore({ externalSources: { [SRC]: { enabled: true, lease: null, failures: 0, trust: { reviewed: 0, autoPublish: true }, ...source } }, ...seed }),
+  };
+  w.deps = (owner = 'run-1') => ({
+    db: w.db,
+    fetchJson: async () => {
+      w.fetchCalls += 1;
+      if (w.fetchError) throw w.fetchError;
+      return structuredClone({ total: w.total ?? w.feed.length, limit: 500, offset: 0, next: null, attribution: ATTRIBUTION, jobs: w.feed });
+    },
+    classify: async (candidate) => {
+      w.classifyCalls.push(candidate.title);
+      w.active += 1; w.maxActive = Math.max(w.maxActive, w.active);
+      w.onClassify?.();
+      await new Promise((resolve) => setImmediate(resolve));
+      w.active -= 1;
+      if (w.failWith) return { ok: false, reason: w.failWith };
+      const override = w.answers[candidate.externalId] ?? {};
+      return { ok: true, classification: { ...GOOD, ...override }, promptVersion: 'test-v1', model: 'fake-model', tokens: { input: 10, output: 2, total: 12 } };
+    },
+    now: () => w.t, owner, log: (entry) => w.logs.push(entry), revalidate: () => { w.revalidated += 1; },
+    promptVersion: 'test-v1', newId: () => `run-${++w.ids}`,
+  });
+  w.run = (owner) => runSource(adapter, w.deps(owner));
+  w.source = () => w.db.docs('externalSources')[SRC];
+  w.listings = () => w.db.docs('externalProjects');
+  w.listing = (externalId) => w.listings()[idOf(externalId)];
+  w.logged = (event) => w.logs.filter((l) => l.event === event);
+  return w;
+}
+const advance = (w, ms = HOUR) => { w.t += ms; };
+
+test('first run: pulls, classifies, publishes and records counts', async () => {
+  const w = world({ feed: jobs(3) });
+  const summary = await w.run();
+  assert.equal(summary.status, 'ran');
+  assert.equal(summary.ok, true);
+  assert.deepEqual([summary.pulled, summary.candidates, summary.classified, summary.published, summary.held, summary.expired], [3, 3, 3, 3, 0, 0]);
+  assert.equal(w.classifyCalls.length, 3);
+  const l = w.listing('j1');
+  assert.equal(l.status, 'active');
+  assert.equal(l.fetchedAt, NOW);
+  assert.equal(l.lastSeenAt, NOW);
+  assert.equal(l.expiresAt, NOW + 10 * DAY);
+  assert.equal(l.hold, null);
+  assert.equal(l.classification.model, 'fake-model');
+  assert.equal(l.classification.promptVersion, 'test-v1');
+  assert.equal(l.classification.decidedAt, NOW);
+  assert.equal(l.classifyAttempts, 0);
+  const s = w.source();
+  assert.deepEqual(s.attribution, ATTRIBUTION);
+  assert.equal(s.lastCompletePullAt, NOW);
+  assert.equal(s.lastCompleteCount, 3);
+  assert.equal(s.failures, 0);
+  assert.equal(s.nextDueAt, NOW + HOUR);
+  assert.equal(s.lease, null);
+  assert.equal(s.licenceCheckedOn, adapter.licence.checkedOn);
+  assert.deepEqual(s.surfaces, adapter.licence.surfaces);
+  assert.deepEqual(s.lastRun, { at: NOW, ok: true, durationMs: 0, pulled: 3, candidates: 3, classified: 3, published: 3, held: 0, expired: 0, errors: 0 });
+  const runs = Object.values(w.db.docs('externalRuns'));
+  assert.equal(runs.length, 1);
+  assert.equal(runs[0].sourceId, SRC);
+  assert.deepEqual(runs[0].tokens, { input: 30, output: 6 });
+  assert.equal(w.revalidated, 1);
+});
+
+test('a new listing without a reviewed mark and without auto-publish is held review-required', async () => {
+  const w = world({ feed: jobs(1), source: { trust: { reviewed: 0, autoPublish: false } } });
+  const summary = await w.run();
+  assert.equal(summary.held, 1);
+  assert.equal(w.listing('j1').status, 'held');
+  assert.deepEqual(w.listing('j1').hold, { reasons: ['review-required'], at: NOW });
+});
+
+test('unchanged re-run: no model call, only lastSeenAt moves', async () => {
+  const w = world({ feed: jobs(3) });
+  await w.run();
+  w.classifyCalls.length = 0;
+  advance(w);
+  w.feed = w.feed.map((j) => ({ ...j, updated_at: new Date(w.t).toISOString() })); // updated_at is not part of the hash
+  const summary = await w.run();
+  assert.equal(w.classifyCalls.length, 0);
+  assert.equal(summary.unchanged, 3);
+  assert.equal(summary.modelCalls, 0);
+  assert.equal(w.listing('j2').lastSeenAt, NOW + HOUR);
+  assert.equal(w.listing('j2').fetchedAt, NOW);
+  assert.equal(w.listing('j2').status, 'active');
+});
+
+test('a run before nextDueAt does nothing and costs no fetch', async () => {
+  const w = world({ feed: jobs(1) });
+  await w.run();
+  const calls = w.fetchCalls;
+  const summary = await w.run();
+  assert.equal(summary.status, 'skipped');
+  assert.equal(summary.skipReason, 'not-due');
+  assert.equal(w.fetchCalls, calls);
+});
+
+test('content change: re-classified, and a human reviewed mark carries', async () => {
+  const w = world({ feed: jobs(1), source: { trust: { reviewed: 0, autoPublish: false } } });
+  await w.run();
+  // the reviewer approves it (what the review tool will do)
+  await w.db.collection('externalProjects').doc(idOf('j1')).set({ status: 'active', hold: null, reviewed: { by: 'owner', at: NOW } }, { merge: true });
+  w.classifyCalls.length = 0;
+  advance(w);
+  w.feed = [job(1, { description: 'SECRET-BODY-1 changed text' })];
+  const summary = await w.run();
+  assert.equal(w.classifyCalls.length, 1);
+  assert.equal(summary.classified, 1);
+  const l = w.listing('j1');
+  assert.equal(l.status, 'active');
+  assert.deepEqual(l.reviewed, { by: 'owner', at: NOW });
+  assert.match(l.excerpt, /changed text/);
+  assert.equal(l.fetchedAt, NOW);
+});
+
+test('content change that fails rows 1 to 8 drops the human mark and holds', async () => {
+  const w = world({ feed: jobs(1), source: { trust: { reviewed: 0, autoPublish: false } } });
+  await w.run();
+  await w.db.collection('externalProjects').doc(idOf('j1')).set({ status: 'active', hold: null, reviewed: { by: 'owner', at: NOW } }, { merge: true });
+  advance(w);
+  w.feed = [job(1, { description: 'SECRET-BODY-1 now abroad' })];
+  w.answers.j1 = { market: 'abroad' };
+  await w.run();
+  const l = w.listing('j1');
+  assert.equal(l.status, 'held');
+  assert.deepEqual(l.hold.reasons, ['market-not-israel']);
+  assert.equal(l.reviewed, null);
+});
+
+test('a listing that leaves the feed is expired left-feed; the others stay', async () => {
+  const w = world({ feed: jobs(4) });
+  await w.run();
+  advance(w);
+  w.feed = jobs(3);
+  const summary = await w.run();
+  assert.equal(summary.expired, 1);
+  const gone = w.listing('j4');
+  assert.equal(gone.status, 'expired');
+  assert.equal(gone.endedReason, 'left-feed');
+  assert.equal(gone.endedAt, NOW + HOUR);
+  assert.equal(w.listing('j1').status, 'active');
+});
+
+test('a partial pull expires nothing, records the failure with backoff, keeps the attribution, logs ERROR', async () => {
+  const w = world({ feed: jobs(4) });
+  await w.run();
+  const completeAt = w.source().lastCompletePullAt;
+  advance(w);
+  w.feed = jobs(2);
+  w.total = 4; // the feed says 4, delivers 2
+  const summary = await w.run();
+  assert.equal(summary.ok, false);
+  assert.equal(summary.expired, 0);
+  assert.equal(w.listing('j3').status, 'active');
+  assert.equal(w.listing('j4').status, 'active');
+  const s = w.source();
+  assert.equal(s.failures, 1);
+  assert.equal(s.nextDueAt, w.t + 2 * HOUR);
+  assert.equal(s.lastCompletePullAt, completeAt); // so the reader's staleness rule empties the section when pulls keep failing
+  assert.deepEqual(s.attribution, ATTRIBUTION);
+  assert.equal(s.lastRun.ok, false);
+  assert.ok(w.logged('external_source_failed').some((l) => l.severity === 'ERROR'));
+});
+
+test('a half-size complete pull expires nothing and logs external_source_shrink at ERROR', async () => {
+  const w = world({ feed: jobs(10) });
+  await w.run();
+  advance(w);
+  w.feed = jobs(4);
+  const summary = await w.run();
+  assert.equal(summary.expired, 0);
+  assert.equal(w.listing('j9').status, 'active');
+  const shrink = w.logged('external_source_shrink');
+  assert.equal(shrink.length, 1);
+  assert.equal(shrink[0].severity, 'ERROR');
+  assert.equal(w.source().lastCompleteCount, 10);
+});
+
+test('age: an active listing past its expiresAt expires on every run, even a failed pull', async () => {
+  const far = new Date(NOW + 90 * DAY).toISOString();
+  const w = world({ feed: [job(1, { expires_at: far })] });
+  await w.run();
+  assert.equal(w.listing('j1').expiresAt, NOW + 30 * DAY); // min(feed expiry, fetchedAt + 30 days)
+  w.t = NOW + 31 * DAY;
+  w.fetchError = new Error('network');
+  const summary = await w.run();
+  assert.equal(summary.ok, false);
+  assert.equal(w.listing('j1').status, 'expired');
+  assert.equal(w.listing('j1').endedReason, 'age');
+});
+
+test('expiresAt may be lowered by a later pull but never raised', async () => {
+  const w = world({ feed: [job(1)] });
+  await w.run();
+  assert.equal(w.listing('j1').expiresAt, NOW + 10 * DAY);
+  advance(w);
+  w.feed = [job(1, { expires_at: new Date(NOW + 5 * DAY).toISOString() })];
+  await w.run();
+  assert.equal(w.listing('j1').expiresAt, NOW + 5 * DAY);
+  advance(w);
+  w.feed = [job(1, { expires_at: new Date(NOW + 25 * DAY).toISOString() })];
+  await w.run();
+  assert.equal(w.listing('j1').expiresAt, NOW + 5 * DAY);
+});
+
+test('stored ids go first: a new listing with the same fingerprint listed earlier is the duplicate, the stored one stays active', async () => {
+  const w = world({ feed: [job(1)] });
+  await w.run();
+  advance(w);
+  const twin = job(2, { title: 'SECRET-TITLE-1', company: 'SECRET-ORG-1' });
+  w.feed = [twin, job(1)];
+  w.classifyCalls.length = 0;
+  const summary = await w.run();
+  assert.equal(w.listing('j1').status, 'active');
+  assert.equal(w.listing('j2'), undefined);
+  assert.equal(summary.duplicates, 1);
+  assert.equal(w.classifyCalls.length, 0);
+});
+
+test('a new listing whose twin is stored but not in the feed is a duplicate by fingerprint; once the twin expired it is accepted', async () => {
+  const w = world({ feed: [job(1)] });
+  await w.run();
+  advance(w);
+  w.feed = [job(2, { title: 'SECRET-TITLE-1', company: 'SECRET-ORG-1' })];
+  const summary = await w.run();
+  assert.equal(summary.duplicates, 1);
+  assert.equal(w.listing('j2'), undefined);
+  assert.equal(w.listing('j1').status, 'expired'); // it left the feed (the shrink guard does not apply: 1 id against 1)
+  advance(w);
+  await w.run();
+  assert.equal(w.listing('j2').status, 'active');
+});
+
+test('a suppression blocks a republish: no write, no model call', async () => {
+  const w = world({ feed: jobs(2), seed: { externalSuppressions: { [idOf('j1')]: { sourceId: SRC, reason: 'takedown', at: NOW - DAY, by: 'owner' } } } });
+  await w.run();
+  assert.equal(w.listing('j1'), undefined);
+  assert.equal(w.listing('j2').status, 'active');
+  assert.deepEqual(w.classifyCalls, ['SECRET-TITLE-2']);
+});
+
+test('reject: a reject flag writes a rejected suppression and no listing; an existing listing is deleted; later runs skip it', async () => {
+  const w = world({ feed: jobs(2) });
+  w.answers.j2 = { flags: ['scam'] };
+  const first = await w.run();
+  assert.equal(first.rejected, 1);
+  assert.equal(w.listing('j2'), undefined);
+  const suppression = w.db.docs('externalSuppressions')[idOf('j2')];
+  assert.equal(suppression.reason, 'rejected');
+  assert.equal(suppression.sourceId, SRC);
+  // an active listing whose new content turns out to be a scam
+  advance(w);
+  w.feed = [job(1, { description: 'SECRET-BODY-1 pay us a fee' }), job(2)];
+  w.answers.j1 = { flags: ['spam'] };
+  w.classifyCalls.length = 0;
+  await w.run();
+  assert.equal(w.listing('j1'), undefined);
+  assert.equal(w.db.docs('externalSuppressions')[idOf('j1')].reason, 'rejected');
+  assert.deepEqual(w.classifyCalls, ['SECRET-TITLE-1']); // j2 is suppressed: no model call
+});
+
+test('classification unavailable: held unclassified, retried next run, classification-failed after 3 attempts, recovers', async () => {
+  const w = world({ feed: jobs(1) });
+  w.failWith = 'unavailable';
+  const first = await w.run();
+  assert.equal(first.held, 1);
+  assert.deepEqual(w.listing('j1').hold.reasons, ['unclassified']);
+  assert.equal(w.listing('j1').classifyAttempts, 1);
+  assert.equal(w.listing('j1').classification, null);
+  advance(w);
+  await w.run();
+  assert.equal(w.listing('j1').classifyAttempts, 2);
+  assert.deepEqual(w.listing('j1').hold.reasons, ['unclassified']);
+  advance(w);
+  await w.run();
+  assert.equal(w.listing('j1').classifyAttempts, 3);
+  assert.deepEqual(w.listing('j1').hold.reasons, ['classification-failed']);
+  assert.equal(w.classifyCalls.length, 3);
+  w.failWith = null;
+  advance(w);
+  await w.run();
+  assert.equal(w.listing('j1').status, 'active');
+  assert.equal(w.listing('j1').classifyAttempts, 0);
+});
+
+test('60 model calls per run, 3 in parallel; the rest wait unclassified without a counted attempt, and finish next run', async () => {
+  const w = world({ feed: jobs(75) });
+  const summary = await w.run();
+  assert.equal(w.classifyCalls.length, 60);
+  assert.equal(summary.modelCalls, 60);
+  assert.equal(w.maxActive, 3);
+  assert.equal(summary.deferred, 15);
+  const waiting = Object.values(w.listings()).filter((l) => l.classification === null);
+  assert.equal(waiting.length, 15);
+  assert.ok(waiting.every((l) => l.status === 'held' && l.hold.reasons[0] === 'unclassified' && l.classifyAttempts === 0));
+  advance(w);
+  await w.run();
+  assert.equal(w.classifyCalls.length, 75);
+  assert.equal(Object.values(w.listings()).filter((l) => l.status === 'active').length, 75);
+});
+
+test('the 150 s wall clock stops new model calls', async () => {
+  const w = world({ feed: jobs(10) });
+  w.onClassify = () => { w.t += 100_000; };
+  const summary = await w.run();
+  assert.equal(summary.modelCalls, 2);
+  assert.equal(summary.deferred, 8);
+  assert.equal(Object.values(w.listings()).filter((l) => l.classification === null).length, 8);
+});
+
+test('lease: an overlapping run does nothing; a lease that expired can be retaken', async () => {
+  const w = world({ feed: jobs(1), source: { lease: { owner: 'someone-else', until: NOW + 60_000 } } });
+  const blocked = await w.run('me');
+  assert.equal(blocked.skipReason, 'lease-held');
+  assert.equal(w.fetchCalls, 0);
+  assert.equal(w.source().lease.owner, 'someone-else');
+  w.t = NOW + 61_000;
+  const retaken = await w.run('me');
+  assert.equal(retaken.status, 'ran');
+  assert.equal(w.source().lease, null);
+
+  const race = world({ feed: jobs(2) });
+  const [a, b] = await Promise.all([race.run('a'), race.run('b')]);
+  assert.deepEqual([a.status, b.status].sort(), ['ran', 'skipped']);
+  assert.equal(race.fetchCalls, 1);
+});
+
+test('backoff doubles up to 6 hours; five failures in a row pause the source', async () => {
+  const w = world({ feed: jobs(1) });
+  w.fetchError = new Error('boom');
+  const waits = [];
+  for (let i = 1; i <= 5; i += 1) {
+    const before = w.t;
+    await w.run();
+    waits.push(w.source().nextDueAt - before);
+    assert.equal(w.source().failures, i);
+    w.t = w.source().nextDueAt;
+  }
+  assert.deepEqual(waits, [2 * HOUR, 4 * HOUR, 6 * HOUR, 6 * HOUR, 6 * HOUR]);
+  assert.equal(w.source().pausedReason, 'failures');
+  const calls = w.fetchCalls;
+  const next = await w.run();
+  assert.equal(next.skipReason, 'paused');
+  assert.equal(w.fetchCalls, calls);
+  assert.ok(w.logged('external_source_failed').some((l) => l.paused === true && l.reason === 'failures'));
+});
+
+test('a refusal (HTTP 403 or 410) pauses the source as source-refused with an ERROR; a 404 is only a failure', async () => {
+  for (const status of [403, 410]) {
+    const w = world({ feed: jobs(1) });
+    w.fetchError = new ImportError(status === 410 ? 'NOT_FOUND' : 'UPSTREAM_UNAVAILABLE', undefined, status);
+    await w.run();
+    assert.equal(w.source().pausedReason, 'source-refused');
+    assert.ok(w.logged('external_source_failed').some((l) => l.severity === 'ERROR' && l.reason === 'source-refused'));
+  }
+  const w = world({ feed: jobs(1) });
+  w.fetchError = new ImportError('NOT_FOUND', undefined, 404);
+  await w.run();
+  assert.equal(w.source().pausedReason, undefined);
+  assert.equal(w.source().failures, 1);
+});
+
+test('licence evidence gone stale pauses the source as licence-invalid and fetches nothing', async () => {
+  const w = world({ feed: jobs(1) });
+  w.t = NOW + 120 * DAY;
+  const summary = await w.run();
+  assert.equal(summary.skipReason, 'licence-invalid');
+  assert.equal(w.fetchCalls, 0);
+  assert.equal(w.source().pausedReason, 'licence-invalid');
+  assert.ok(w.logged('external_source_failed').some((l) => l.severity === 'ERROR' && l.reason === 'licence-invalid'));
+});
+
+test('guards: a missing, disabled or paused source document means no fetch at all', async () => {
+  const missing = world({ feed: jobs(1) });
+  await missing.db.collection('externalSources').doc(SRC).delete();
+  assert.equal((await runSource(adapter, missing.deps())).skipReason, 'source-missing');
+  assert.equal(missing.fetchCalls, 0);
+  assert.equal(missing.source(), undefined);
+  const disabled = world({ feed: jobs(1), source: { enabled: false } });
+  assert.equal((await disabled.run()).skipReason, 'disabled');
+  const paused = world({ feed: jobs(1), source: { pausedReason: 'manual' } });
+  assert.equal((await paused.run()).skipReason, 'paused');
+  for (const x of [disabled, paused]) { assert.equal(x.fetchCalls, 0); assert.equal(x.classifyCalls.length, 0); assert.equal(x.revalidated, 0); }
+  const all = await runDueSources(missing.deps());
+  assert.equal(all.length, 1);
+  assert.equal(all[0].status, 'skipped');
+  assert.equal(missing.fetchCalls, 0);
+});
+
+test('runDueSources runs every registered enabled source', async () => {
+  const w = world({ feed: jobs(2) });
+  const all = await runDueSources(w.deps());
+  assert.deepEqual(all.map((s) => [s.sourceId, s.status]), [[SRC, 'ran']]);
+});
+
+test('a stored listing that now fails the prefilter is held (prefilter:<reason>) or expired (prefilter)', async () => {
+  const w = world({ feed: jobs(2) });
+  await w.run();
+  advance(w);
+  w.feed = [job(1, { employment_type: 'משרה מלאה' }), job(2, { expires_at: new Date(w.t - 1000).toISOString() })];
+  await w.run();
+  assert.equal(w.listing('j1').status, 'held');
+  assert.deepEqual(w.listing('j1').hold.reasons, ['prefilter:not-freelance-type']);
+  assert.equal(w.listing('j2').status, 'expired');
+  assert.equal(w.listing('j2').endedReason, 'prefilter');
+});
+
+test('sweep runs: old ended listings and old runs are deleted', async () => {
+  const old = { sourceId: SRC, status: 'expired', endedAt: NOW - 20 * DAY, endedReason: 'age', externalId: 'old' };
+  const w = world({ feed: jobs(1), seed: { externalProjects: { oldlisting: old }, externalRuns: { oldrun: { sourceId: SRC, at: NOW - 100 * DAY } } } });
+  const summary = await w.run();
+  assert.equal(w.db.docs('externalProjects').oldlisting, undefined);
+  assert.equal(w.db.docs('externalRuns').oldrun, undefined);
+  assert.equal(summary.swept, 2);
+});
+
+test('run documents, lastRun and logs carry counts only, never listing text; the stored classification is enums only', async () => {
+  const w = world({ feed: jobs(3) });
+  w.answers.j2 = { flags: ['scam'] };
+  await w.run();
+  advance(w);
+  w.feed = jobs(1);
+  w.total = 3;
+  await w.run(); // a failed pull as well
+  const haystack = JSON.stringify([w.db.docs('externalRuns'), w.source().lastRun, w.logs, w.db.docs('externalSuppressions')]);
+  assert.doesNotMatch(haystack, /SECRET-/);
+  const allowed = new Set(['sourceId', 'at', 'ok', 'durationMs', 'pulled', 'candidates', 'classified', 'published', 'held', 'expired', 'errors', 'tokens']);
+  for (const run of Object.values(w.db.docs('externalRuns'))) for (const key of Object.keys(run)) assert.ok(allowed.has(key), key);
+  for (const l of Object.values(w.listings())) {
+    if (!l.classification) continue;
+    assert.deepEqual(Object.keys(l.classification).sort(), ['category', 'confidence', 'decidedAt', 'flags', 'kind', 'language', 'market', 'model', 'promptVersion', 'recipientNamed', 'workMode']);
+    for (const value of Object.values(l.classification)) assert.notEqual(typeof value === 'string' && value.includes('SECRET'), true);
+  }
+});
+
+test('queries stay single-field: no run needs a composite index', async () => {
+  const w = world({ feed: jobs(3) });
+  await w.run();
+  for (const q of w.db.queries) assert.ok(q.filters.length <= 1 && q.orderBy === null, JSON.stringify(q));
+});

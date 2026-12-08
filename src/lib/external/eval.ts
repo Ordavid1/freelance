@@ -1,5 +1,6 @@
 // Plan 6.6 metrics over the gold set. Pure: no model, no network, no Firestore.
 import type { ExternalClassification } from './classify.ts';
+import { decide } from './decide.ts';
 
 export type GoldExpected = Omit<ExternalClassification, 'confidence'> & { publishable: boolean };
 export type GoldItem = { id: string; pair?: string; candidate: unknown; expected: GoldExpected };
@@ -25,22 +26,17 @@ export type EvalMetrics = {
 };
 
 const INDEPENDENT = ['freelance', 'contract', 'project'];
-const REJECT_FLAGS = ['discriminatory', 'scam', 'adult_or_illegal', 'cv_pool', 'spam'];
-const CONFIDENCE_BAR = 0.8;
 
-/**
- * Local copy of rows 3 to 8 of the slice 2 decision table (rows 1, 2, 9 and 10 depend on stored state, not on the answer).
- * Private on purpose: decide.ts is the real thing; keep the two in step until eval imports it.
- */
+/** Rows 1, 2, 9 and 10 depend on stored state, so they are fixed to "publishable" here; decide.ts is the single source of truth. */
 function wouldPublish(answer: ExternalClassification | null): boolean {
-  if (!answer) return false;
-  if (answer.flags.some((flag) => REJECT_FLAGS.includes(flag))) return false;
-  if (!INDEPENDENT.includes(answer.kind)) return false;
-  if (answer.category === 'none') return false;
-  if (answer.market !== 'israel') return false;
-  if (!answer.recipientNamed) return false;
-  if (answer.flags.includes('personal_data') || answer.flags.includes('other_concern') || answer.confidence < CONFIDENCE_BAR) return false;
-  return true;
+  return decide({
+    candidate: { sourceId: 'drushimavodot', externalId: 'gold' },
+    classification: answer,
+    suppressed: false,
+    source: { paused: false, autoPublish: true },
+    existing: null,
+    classifyAttempts: 0,
+  }).outcome === 'active';
 }
 
 /** `answersByIndex[i]` is the classification of `gold[i]`, or null/undefined when the listing stayed unclassified. */
