@@ -32,6 +32,7 @@ test('formatRelative reads in Hebrew and never goes negative', () => {
   assert.equal(formatRelative(NOW - 3 * 3_600_000, NOW), 'לפני 3 שעות');
   assert.equal(formatRelative(NOW - 86_400_000, NOW), 'אתמול');
   assert.equal(formatRelative(NOW - 3 * 86_400_000, NOW), 'לפני 3 ימים');
+  assert.equal(formatRelative(NOW - 2 * 86_400_000, NOW), 'לפני יומיים');
   assert.equal(formatRelative(NOW - 14 * 86_400_000, NOW), 'לפני שבועיים');
 });
 

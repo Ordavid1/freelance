@@ -18,6 +18,8 @@ export function ExternalReportDialog({ item, onClose }: { item: ExternalProject;
   const [status, setStatus] = useState<'idle' | 'sending' | 'done'>('idle');
 
   useEffect(() => { headingRef.current?.focus(); }, []);
+  // The form (and its focused submit button) is replaced by the confirmation: without this focus falls to the page behind the modal.
+  useEffect(() => { if (status === 'done') headingRef.current?.focus(); }, [status]);
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key === 'Escape') { event.stopPropagation(); onClose(); return; }

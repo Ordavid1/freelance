@@ -9,6 +9,7 @@ export const SECTION_COPY = {
   heading: 'הזדמנויות מהרשת',
   intro: 'מודעות מאתרים אחרים. הן לא פרויקטים של Freelance Place, ההגשה נעשית באתר המקור.',
   filtersLabel: 'סינון מודעות מהרשת',
+  rowLabels: { workMode: 'אופן עבודה', category: 'תחום', market: 'מיקום' },
   allFilter: 'הכול',
   showMore: 'הצג עוד',
   sourcesFooter: 'מקורות:',

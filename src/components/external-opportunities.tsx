@@ -11,16 +11,16 @@ import styles from './external-opportunities.module.css';
 
 const NO_FILTERS: SectionFilters = { workMode: null, category: null, market: null };
 
-type ChipRowProps = { options: string[]; selected: string | null; label: (value: string) => string; onSelect: (value: string | null) => void };
+type ChipRowProps = { groupLabel: string; options: string[]; selected: string | null; label: (value: string) => string; onSelect: (value: string | null) => void };
 
 /** One row of toggle chips: "all" is pressed while nothing is selected; pressing the selected chip clears it. */
-function ChipRow({ options, selected, label, onSelect }: ChipRowProps) {
+function ChipRow({ groupLabel, options, selected, label, onSelect }: ChipRowProps) {
   if (options.length === 0) return null;
   return (
-    <div className={styles.chipRow}>
-      <button type="button" className={`${styles.chip}`} aria-pressed={selected === null} onClick={() => onSelect(null)}>{SECTION_COPY.allFilter}</button>
+    <div className={styles.chipRow} role="group" aria-label={groupLabel}>
+      <button type="button" className={styles.chip} aria-pressed={selected === null} onClick={() => onSelect(null)}>{SECTION_COPY.allFilter}</button>
       {options.map((value) => (
-        <button key={value} type="button" className={`${styles.chip}`} aria-pressed={selected === value} onClick={() => onSelect(selected === value ? null : value)}>{label(value)}</button>
+        <button key={value} type="button" className={styles.chip} aria-pressed={selected === value} onClick={() => onSelect(selected === value ? null : value)}>{label(value)}</button>
       ))}
     </div>
   );
@@ -70,9 +70,9 @@ export default function ExternalOpportunities({ initialData }: { initialData?: S
       <h2 id={headingId} ref={heading} tabIndex={-1} className={styles.heading}>{SECTION_COPY.heading}</h2>
       <p className={styles.intro}>{SECTION_COPY.intro}</p>
       <div className={styles.filters} role="group" aria-label={SECTION_COPY.filtersLabel}>
-        <ChipRow options={chips.workModes} selected={filters.workMode} label={(value) => WORK_MODE_LABEL[value as keyof typeof WORK_MODE_LABEL] ?? value} onSelect={change('workMode')} />
-        <ChipRow options={chips.categories} selected={filters.category} label={categoryLabel} onSelect={change('category')} />
-        {chips.showMarket ? <ChipRow options={chips.markets} selected={filters.market} label={(value) => MARKET_LABEL[value as keyof typeof MARKET_LABEL] ?? value} onSelect={change('market')} /> : null}
+        <ChipRow groupLabel={SECTION_COPY.rowLabels.workMode} options={chips.workModes} selected={filters.workMode} label={(value) => WORK_MODE_LABEL[value as keyof typeof WORK_MODE_LABEL] ?? value} onSelect={change('workMode')} />
+        <ChipRow groupLabel={SECTION_COPY.rowLabels.category} options={chips.categories} selected={filters.category} label={categoryLabel} onSelect={change('category')} />
+        {chips.showMarket ? <ChipRow groupLabel={SECTION_COPY.rowLabels.market} options={chips.markets} selected={filters.market} label={(value) => MARKET_LABEL[value as keyof typeof MARKET_LABEL] ?? value} onSelect={change('market')} /> : null}
       </div>
       <ul className={styles.list}>
         {visible.map((item) => (

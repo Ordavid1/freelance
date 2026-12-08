@@ -132,3 +132,8 @@ test('the section module never imports the project feed, data layer or reader', 
     assert.doesNotMatch(source, /db\/external-projects/);
   }
 });
+
+test('each chip row is a named group, so identical "הכול" buttons are told apart', () => {
+  const html = render({ initialData: { items: [...many(3), item(9, { market: 'abroad' })], sources } });
+  for (const label of ['אופן עבודה', 'תחום', 'מיקום']) assert.match(html, new RegExp(`role="group" aria-label="${label}"`));
+});

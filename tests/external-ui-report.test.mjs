@@ -99,3 +99,8 @@ test('trap focus arithmetic', () => {
   assert.equal(t(1, 3, true), null);
   assert.equal(t(0, 0, false), null);
 });
+
+test('focus returns to the dialog heading when the form is replaced by the confirmation', () => {
+  const source = readFileSync('src/components/external-report-dialog.tsx', 'utf8');
+  assert.match(source, /useEffect\(\(\) => \{ if \(status === 'done'\) headingRef\.current\?\.focus\(\); \}, \[status\]\)/);
+});

@@ -24,7 +24,7 @@ export function formatRelative(from: number, now: number): string {
   if (diff < DAY) { const n = Math.floor(diff / HOUR); return n === 1 ? 'לפני שעה' : n === 2 ? 'לפני שעתיים' : `לפני ${n} שעות`; }
   const days = Math.floor(diff / DAY);
   if (days === 1) return 'אתמול';
-  if (days < 7) return `לפני ${days} ימים`;
+  if (days < 7) return days === 2 ? 'לפני יומיים' : `לפני ${days} ימים`;
   if (days < 30) { const n = Math.floor(days / 7); return n === 1 ? 'לפני שבוע' : n === 2 ? 'לפני שבועיים' : `לפני ${n} שבועות`; }
   if (days < 365) { const n = Math.floor(days / 30); return n === 1 ? 'לפני חודש' : n === 2 ? 'לפני חודשיים' : `לפני ${n} חודשים`; }
   const years = Math.floor(days / 365);
