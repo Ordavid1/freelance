@@ -54,22 +54,23 @@ Freelance Place היא פלטפורמה בעברית שמחברת בין עסק�
 
 ## Draft 3: DrushimAvodot's operator (A1, D16)
 
-The one email that D16 asks for. The contact is the one on the operator's site terms.
+The one email that D16 asks for. The recipient is the team address that the operator's terms page links. **Refined on 08-12-26 and posted to Or as an email card** (the text below is what the card carries; Or presses Send, and nothing has been sent). Changes from the first version: it names the feed's own title (the partner jobs feed), says plainly that nothing from the feed is shown before the operator replies, and is signed by Or.
 
 **Subject:** שאלה לגבי השימוש בפיד המשרות של drushimavodot.co.il
 
 שלום,
 
-אנחנו ב-Freelance Place (freelance-place.com) מתכננים להציג מודעות פרילנס ופרויקטים בישראל מתוך הפיד הרשמי שלכם (api/jobs), בכפוף לתנאים שפרסמתם: קישור לכל מודעה בכתובת ה-url שלה, הצגת אובייקט הייחוס, שמירת ירידות השורה, שאילתה בערך פעם בשעה, והפסקת הצגה של מודעה שיוצאת מהפיד.
+אנחנו ב-Freelance Place (freelance-place.com), פלטפורמה בעברית שבה עסקים מפרסמים פרויקטים ופרילנסרים מגישים הצעות. אנחנו שוקלים להציג באתר מודעות פרילנס ופרויקטים בישראל מתוך פיד המשרות לשותפים שלכם (api/jobs), לפי התנאים שפרסמתם: קישור לכל מודעה בכתובת ה-url שלה, הצגת שדה ה-attribution, שמירת ירידות השורה, שאילתה בערך פעם בשעה, והפסקת הצגה של מודעה שיוצאת מהפיד.
 
-לפני שנתחיל, שלוש שאלות:
+לא נציג שום מודעה מהפיד לפני שנקבל את תשובתכם. שלוש שאלות:
 
 1. האם כרטיס שבו אנו מציגים כותרת, שם הארגון ותקציר של עד 240 תווים שאנחנו כותבים בעצמנו, עם קישור לעמוד המודעה אצלכם, עומד בתנאים?
 2. האם מותר שמודעות מהפיד יגיעו לעוזרי בינה מלאכותית של החברים שלנו דרך שרת MCP שלנו? עד לתשובתכם הוא יישאר כבוי.
-3. בחלק גדול מהמודעות המסומנות פרילנס אין שם מעסיק. מי מפרסם אותן, והאם יש דרך לדעת? מודעות כאלה אנחנו מחזיקים ולא מפרסמים.
+3. בחלק גדול מהמודעות המסומנות פרילנס אין שם מעסיק. מי מפרסם אותן, והאם יש דרך לדעת? מודעות כאלה אנחנו לא מציגים.
 
-תודה,
-[שם], [פרטי קשר]
+תודה רבה,
+אור
+Freelance Place | freelance-place.com
 
 ## Draft 4: opt-in invitation to freelancers who agreed to hear from us (a Resend broadcast)
 
