@@ -194,3 +194,17 @@ test('no store function issues a query that needs a composite index', async () =
     assert.equal(query.orderBy, null);
   }
 });
+
+test('writeListingGuarded writes unless there is a suppression or the document is removed', async () => {
+  const db = createFakeFirestore();
+  const id = store.listingDocId(SRC, 'g-1');
+  assert.equal(await store.writeListingGuarded(db, id, storedListing({ externalId: 'g-1' })), true);
+  assert.equal(db.docs(store.EXTERNAL_PROJECTS_COLLECTION)[id].status, 'active');
+  await store.setSuppression(db, id, { sourceId: SRC, reason: 'takedown', at: NOW, by: 'owner' });
+  assert.equal(await store.writeListingGuarded(db, id, storedListing({ externalId: 'g-1', title: 'again' })), false);
+  assert.equal(db.docs(store.EXTERNAL_PROJECTS_COLLECTION)[id].title, 'Freelance designer');
+  const id2 = store.listingDocId(SRC, 'g-2');
+  await store.writeListing(db, id2, storedListing({ externalId: 'g-2', status: 'removed', title: '' }));
+  assert.equal(await store.writeListingGuarded(db, id2, storedListing({ externalId: 'g-2', title: 'back' })), false);
+  assert.equal(db.docs(store.EXTERNAL_PROJECTS_COLLECTION)[id2].title, '');
+});

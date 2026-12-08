@@ -121,3 +121,16 @@ test('it needs no switch: the library never reads one and sends nothing', async 
   assert.deepEqual(await handleReport(db, reportBodySchema.parse(body()), deps), { ok: true });
   assert.equal(db.docs('externalProjects')[ID].status, 'removed');
 });
+
+test('a repeated removal keeps endedAt and the suppression, and still stores the report', async () => {
+  const { db, deps } = setup();
+  await handleReport(db, reportBodySchema.parse(body()), deps);
+  const before = structuredClone({ listing: db.docs('externalProjects')[ID], suppression: db.docs('externalSuppressions')[ID] });
+  const writesBefore = db.writes.length;
+  const later = { ...deps, now: NOW + 5000 };
+  assert.deepEqual(await handleReport(db, reportBodySchema.parse(body()), later), { ok: true });
+  assert.deepEqual(db.docs('externalProjects')[ID], before.listing);
+  assert.deepEqual(db.docs('externalSuppressions')[ID], before.suppression);
+  assert.equal(Object.keys(db.docs('externalReports')).length, 2);
+  assert.deepEqual(db.writes.slice(writesBefore).map((w) => w.collection), ['externalReports']);
+});

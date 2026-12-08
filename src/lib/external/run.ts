@@ -2,11 +2,12 @@
 // the tests share this code. Counts only in runs and logs: no listing text ever reaches them.
 import type { Firestore } from 'firebase-admin/firestore';
 import { decide } from './decide.ts';
+import { shouldAudit } from './review.ts';
 import type { Decision, HoldReason } from './decide.ts';
 import { listingDocId } from './store.ts';
 import {
   addRun, deleteListing, findByFingerprint, getSource, listSuppressions, loadListings, patchSource, releaseLease, setSuppression,
-  sweep, takeLease, writeListing,
+  sweep, takeLease, writeListingGuarded,
 } from './store.ts';
 import type { StoredClassification, StoredListing, StoredSource } from './store.ts';
 import type { ClassifyOutcome } from './classify.ts';
@@ -71,6 +72,8 @@ export type RunSummary = {
   expired: number;
   errors: number;
   swept: number;
+  /** Writes refused because a suppression or a takedown arrived meanwhile. */
+  skipped: number;
 };
 
 type SourceProfile = { policy: PrefilterPolicy; pull: (deps: { fetchJson: (url: string) => Promise<unknown>; now: () => number }) => Promise<FullPull> };
@@ -83,7 +86,7 @@ const PROFILES: Record<string, SourceProfile> = {
 function emptySummary(sourceId: string): RunSummary {
   return {
     sourceId, status: 'skipped', ok: true, durationMs: 0, pulled: 0, candidates: 0, malformed: 0, duplicates: 0, unchanged: 0,
-    modelCalls: 0, classified: 0, deferred: 0, published: 0, held: 0, rejected: 0, expired: 0, errors: 0, swept: 0,
+    modelCalls: 0, classified: 0, deferred: 0, published: 0, held: 0, rejected: 0, expired: 0, errors: 0, swept: 0, skipped: 0,
   };
 }
 
@@ -105,6 +108,8 @@ function toStoredClassification(outcome: Extract<ClassifyOutcome, { ok: true }>,
 
 /** The stored document for a candidate: new, or the content refresh of an existing one. The caller sets status and hold. */
 function buildListing(args: {
+  id: string;
+  autoPublish: boolean;
   candidate: ExternalCandidate;
   existing: StoredListing | null;
   classification: StoredClassification | null;
@@ -141,7 +146,8 @@ function buildListing(args: {
     classifyAttempts: args.attempts,
     // A human mark only survives while the new content still passes rows 1 to 8, i.e. when the outcome is active.
     reviewed: active ? existing?.reviewed ?? null : null,
-    audit: existing?.audit ?? null,
+    // Sampling applies to what the run itself publishes (never a human-approved listing) and never overwrites a mark.
+    audit: existing?.audit ?? (active && args.autoPublish && !existing?.reviewed ? (shouldAudit(args.id) ? 'pending' : null) : null),
     contentHash: candidate.contentHash,
     fingerprint: candidate.fingerprint,
   };
@@ -207,7 +213,12 @@ async function runLeased(adapter: SourceAdapter, profile: SourceProfile, source:
   const current = new Map<string, StoredListing>();
   const suppressed = new Set<string>();
 
-  const put = async (id: string, listing: StoredListing) => { await writeListing(db, id, listing); current.set(id, listing); };
+  // False when a suppression or takedown arrived meanwhile: counted as skipped, and the id leaves the in-memory state.
+  const put = async (id: string, listing: StoredListing): Promise<boolean> => {
+    if (await writeListingGuarded(db, id, listing)) { current.set(id, listing); return true; }
+    current.delete(id); suppressed.add(id); summary.skipped += 1;
+    return false;
+  };
 
   try {
     // 2. pull
@@ -260,8 +271,7 @@ async function runLeased(adapter: SourceAdapter, profile: SourceProfile, source:
         const listing = id ? current.get(id) : undefined;
         if (!id || !listing) continue;
         const now = deps.now();
-        await put(id, { ...listing, status: 'expired', endedAt: now, endedReason: 'left-feed' });
-        summary.expired += 1;
+        if (await put(id, { ...listing, status: 'expired', endedAt: now, endedReason: 'left-feed' })) summary.expired += 1;
       }
       if (plan.reason === 'suspicious-shrink') {
         summary.errors += 1;
@@ -278,8 +288,7 @@ async function runLeased(adapter: SourceAdapter, profile: SourceProfile, source:
     const ageNow = deps.now();
     for (const [id, listing] of [...current]) {
       if ((listing.status === 'held' || listing.status === 'active') && listing.expiresAt <= ageNow) {
-        await put(id, { ...listing, status: 'expired', endedAt: ageNow, endedReason: 'age' });
-        summary.expired += 1;
+        if (await put(id, { ...listing, status: 'expired', endedAt: ageNow, endedReason: 'age' })) summary.expired += 1;
       }
     }
   } catch (error) {
@@ -328,7 +337,7 @@ type ProcessArgs = {
   suppressed: Set<string>;
   source: StoredSource;
   startedAt: number;
-  put: (id: string, listing: StoredListing) => Promise<void>;
+  put: (id: string, listing: StoredListing) => Promise<boolean>;
 };
 
 /** Steps 3 and 4: normalise, prefilter (stored ids first), then write, with the model calls pooled. Returns token totals. */
@@ -376,8 +385,8 @@ async function processPull(args: ProcessArgs): Promise<{ input: number; output: 
       summary.rejected += 1;
       return;
     }
-    const listing = buildListing({ candidate, existing, classification, attempts, decision, now: deps.now() });
-    await put(id, listing);
+    const listing = buildListing({ id, autoPublish, candidate, existing, classification, attempts, decision, now: deps.now() });
+    if (!(await put(id, listing))) return;
     if (decision.outcome === 'active') { if (existing?.status !== 'active') summary.published += 1; } else summary.held += 1;
   };
 
@@ -392,11 +401,9 @@ async function processPull(args: ProcessArgs): Promise<{ input: number; output: 
         if (!existing && result.reason === 'duplicate') summary.duplicates += 1;
         if (existing && (existing.status === 'held' || existing.status === 'active')) {
           if (result.reason === 'expired' || result.reason === 'duplicate') {
-            await put(id, { ...existing, status: 'expired', endedAt: now, endedReason: 'prefilter', lastSeenAt: now });
-            summary.expired += 1;
+            if (await put(id, { ...existing, status: 'expired', endedAt: now, endedReason: 'prefilter', lastSeenAt: now })) summary.expired += 1;
           } else {
-            await put(id, { ...existing, status: 'held', hold: { reasons: [`prefilter:${result.reason}`], at: now }, reviewed: null, lastSeenAt: now });
-            summary.held += 1;
+            if (await put(id, { ...existing, status: 'held', hold: { reasons: [`prefilter:${result.reason}`], at: now }, reviewed: null, lastSeenAt: now })) summary.held += 1;
           }
         }
         continue;
@@ -405,9 +412,17 @@ async function processPull(args: ProcessArgs): Promise<{ input: number; output: 
       summary.candidates += 1;
 
       if (existing && (existing.status === 'held' || existing.status === 'active')) {
-        if (existing.contentHash === candidate.contentHash && existing.classification) {
-          summary.unchanged += 1;
-          await put(id, { ...existing, lastSeenAt: now, expiresAt: Math.min(existing.expiresAt, candidate.expiresAt) });
+        const prefilterHeld = existing.status === 'held' && (existing.hold?.reasons ?? []).some((reason) => reason.startsWith('prefilter:'));
+        if (prefilterHeld && existing.classification && existing.contentHash === candidate.contentHash) {
+          // The prefilter passes again: decide from the stored answer (no model call), whatever the content hash says.
+          const decision = decide({ candidate, classification: existing.classification, suppressed: false, source: { paused: false, autoPublish }, existing, classifyAttempts: 0 });
+          if (decision.outcome === 'active' || decision.outcome === 'held') {
+            const listing = buildListing({ id, autoPublish, candidate, existing, classification: existing.classification, attempts: existing.classifyAttempts, decision, now });
+            if (await put(id, listing)) { if (decision.outcome === 'active') summary.published += 1; else summary.held += 1; }
+            continue;
+          }
+        } else if (existing.contentHash === candidate.contentHash && existing.classification && !prefilterHeld) {
+          if (await put(id, { ...existing, lastSeenAt: now, expiresAt: Math.min(existing.expiresAt, candidate.expiresAt) })) summary.unchanged += 1;
           continue;
         }
         const sameContent = existing.contentHash === candidate.contentHash;
@@ -423,9 +438,8 @@ async function processPull(args: ProcessArgs): Promise<{ input: number; output: 
           if (decision.outcome === 'active' || decision.outcome === 'held') {
             const { endedAt: _a, endedReason: _b, ...rest } = existing;
             void _a; void _b;
-            const revived = buildListing({ candidate, existing: rest as StoredListing, classification: existing.classification, attempts: 0, decision, now });
-            await put(id, revived);
-            if (decision.outcome === 'active') summary.published += 1; else summary.held += 1;
+            const revived = buildListing({ id, autoPublish, candidate, existing: rest as StoredListing, classification: existing.classification, attempts: 0, decision, now });
+            if (await put(id, revived)) { if (decision.outcome === 'active') summary.published += 1; else summary.held += 1; }
           }
           continue;
         }

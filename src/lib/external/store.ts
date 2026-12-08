@@ -217,6 +217,22 @@ export async function writeListing(db: Firestore, id: string, listing: StoredLis
   await listingRef(db, id).set(defined(listing));
 }
 
+/**
+ * The write every run uses. In ONE transaction it reads the suppression and the current document and writes only when
+ * there is no suppression and the document is not `removed`: a takedown or rejection that landed while the run was
+ * classifying must never be undone by the run's later write. Returns whether it wrote.
+ */
+export async function writeListingGuarded(db: Firestore, id: string, listing: StoredListing): Promise<boolean> {
+  const ref = listingRef(db, id);
+  const suppression = suppressionRef(db, id);
+  return db.runTransaction(async (tx) => {
+    const [suppressed, current] = await Promise.all([tx.get(suppression), tx.get(ref)]);
+    if (suppressed.exists || (current.exists && (current.data() as { status?: unknown }).status === 'removed')) return false;
+    tx.set(ref, defined(listing));
+    return true;
+  });
+}
+
 export async function deleteListing(db: Firestore, id: string): Promise<void> {
   await listingRef(db, id).delete();
 }

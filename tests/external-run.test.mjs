@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createFakeFirestore } from './helpers/fake-firestore.mjs';
 import { runSource, runDueSources } from '../src/lib/external/run.ts';
 import { listingDocId } from '../src/lib/external/store.ts';
+import { shouldAudit } from '../src/lib/external/review.ts';
 import { adapter } from '../src/lib/external/sources/drushimavodot.ts';
 import { isVisible, sourceIsLive, toExternalProject } from '../src/lib/external/public.ts';
 import { ImportError } from '../src/lib/imports/errors.ts';
@@ -487,4 +488,126 @@ test('first run on a fresh source with autoPublish false leaves every listing he
   assert.equal(sourceIsLive(w.source(), adapter.licence, NOW), true);
   const shown = stored.filter((l) => isVisible(l, NOW)).map((l) => toExternalProject(l, w.source().attribution)).filter(Boolean);
   assert.deepEqual(shown, []);
+});
+
+test('takedown race: a suppression created while the run classifies is respected for a new listing', async () => {
+  const w = world({ feed: jobs(2) });
+  w.onClassify = () => { w.db.collection('externalSuppressions').doc(idOf('j1')).set({ sourceId: SRC, reason: 'takedown', at: NOW, by: 'report' }); };
+  const summary = await w.run();
+  assert.equal(w.listing('j1'), undefined);
+  assert.equal(w.listing('j2').status, 'active');
+  assert.equal(summary.errors, 0);
+  assert.equal(summary.skipped, 1);
+});
+
+test('takedown race: a removed shell created while the run classifies is never overwritten, and its text never returns', async () => {
+  const w = world({ feed: jobs(1) });
+  await w.run();
+  advance(w);
+  w.feed = [job(1, { title: 'SECRET-TITLE-1 changed' })];
+  w.onClassify = () => {
+    w.db.collection('externalProjects').doc(idOf('j1')).set({ ...w.listing('j1'), status: 'removed', endedAt: w.t, endedReason: 'takedown', title: '', organisation: '', location: '', excerpt: '', sourceUrl: '' });
+  };
+  const summary = await w.run();
+  const l = w.listing('j1');
+  assert.equal(l.status, 'removed');
+  assert.equal(l.title, '');
+  assert.equal(l.excerpt, '');
+  assert.equal(summary.errors, 0);
+  assert.equal(summary.skipped, 1);
+  assert.ok(!JSON.stringify(w.listings()).includes('changed'));
+});
+
+test('takedown race: a left-feed expiry does not undo a takedown that arrived during the run', async () => {
+  const w = world({ feed: jobs(1) });
+  await w.run();
+  advance(w);
+  w.feed = [job(2), job(3)]; // j1 left the feed; the new ones are classified after the load
+  w.onClassify = () => {
+    w.db.collection('externalSuppressions').doc(idOf('j1')).set({ sourceId: SRC, reason: 'takedown', at: w.t, by: 'report' });
+    w.db.collection('externalProjects').doc(idOf('j1')).set({ ...w.listing('j1'), status: 'removed', title: '', endedAt: w.t, endedReason: 'takedown' });
+  };
+  const summary = await w.run();
+  assert.equal(w.listing('j1').status, 'removed');
+  assert.equal(w.listing('j1').endedReason, 'takedown');
+  assert.equal(summary.expired, 0);
+  assert.equal(summary.errors, 0);
+});
+
+test('prefilter hold recovers: the feed restores the type, the stored classification is decided again with no model call', async () => {
+  const w = world({ feed: jobs(1) });
+  await w.run();
+  const hash = w.listing('j1').contentHash;
+  advance(w);
+  w.feed = [job(1, { employment_type: 'משרה מלאה' })];
+  await w.run();
+  assert.deepEqual(w.listing('j1').hold.reasons, ['prefilter:not-freelance-type']);
+  assert.equal(w.listing('j1').contentHash, hash);
+  assert.ok(w.listing('j1').classification);
+  w.classifyCalls.length = 0;
+  advance(w);
+  w.feed = [job(1)];
+  const summary = await w.run();
+  assert.equal(w.classifyCalls.length, 0);
+  assert.equal(summary.modelCalls, 0);
+  assert.equal(w.listing('j1').status, 'active');
+  assert.equal(w.listing('j1').hold, null);
+  assert.equal(summary.published, 1);
+});
+
+test('prefilter hold recovers to review-required when autoPublish is off', async () => {
+  const w = world({ feed: jobs(1), source: { trust: { reviewed: 0, autoPublish: false } } });
+  await w.run();
+  advance(w);
+  w.feed = [job(1, { employment_type: 'משרה מלאה' })];
+  await w.run();
+  advance(w);
+  w.feed = [job(1)];
+  w.classifyCalls.length = 0;
+  await w.run();
+  assert.equal(w.classifyCalls.length, 0);
+  assert.equal(w.listing('j1').status, 'held');
+  assert.deepEqual(w.listing('j1').hold.reasons, ['review-required']);
+});
+
+test('prefilter hold without a stored classification is classified normally when it recovers', async () => {
+  const w = world({ feed: jobs(1) });
+  await w.run();
+  advance(w);
+  w.feed = [job(1, { employment_type: 'משרה מלאה' })];
+  await w.run();
+  await w.db.collection('externalProjects').doc(idOf('j1')).set({ classification: null }, { merge: true });
+  advance(w);
+  w.feed = [job(1)];
+  w.classifyCalls.length = 0;
+  await w.run();
+  assert.equal(w.classifyCalls.length, 1);
+  assert.equal(w.listing('j1').status, 'active');
+});
+
+function idsWithSample(want, count) {
+  const out = [];
+  for (let n = 1; out.length < count && n < 5000; n++) if (shouldAudit(idOf(`j${n}`)) === want) out.push(n);
+  return out;
+}
+
+test('audit sampling: a new auto-published listing is pending when sampled, null otherwise; existing marks stay', async () => {
+  const [hit] = idsWithSample(true, 1);
+  const [miss] = idsWithSample(false, 1);
+  const w = world({ feed: [job(hit), job(miss)] });
+  await w.run();
+  assert.equal(w.listing(`j${hit}`).audit, 'pending');
+  assert.equal(w.listing(`j${miss}`).audit, null);
+  await w.db.collection('externalProjects').doc(idOf(`j${hit}`)).set({ audit: 'ok' }, { merge: true });
+  advance(w);
+  w.feed = [job(hit, { title: 'SECRET-TITLE changed' }), job(miss)];
+  await w.run();
+  assert.equal(w.listing(`j${hit}`).audit, 'ok');
+});
+
+test('audit sampling: nothing is sampled when the source does not auto-publish', async () => {
+  const [hit] = idsWithSample(true, 1);
+  const w = world({ feed: [job(hit)], source: { trust: { reviewed: 0, autoPublish: false } } });
+  await w.run();
+  assert.equal(w.listing(`j${hit}`).audit, null);
 });

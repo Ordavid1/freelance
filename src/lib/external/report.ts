@@ -68,7 +68,8 @@ export async function handleReport(db: Firestore, input: ReportBody, deps: Repor
   };
   const reportId = await addReport(db, report);
 
-  if (input.kind === 'removal' && listing) {
+  // A listing already removed keeps its original endedAt and suppression; only the report is new.
+  if (input.kind === 'removal' && listing && listing.status !== 'removed') {
     // Text and link go at once; ids, hashes and the fingerprint stay so the same listing is never published again.
     await writeListing(db, id, {
       ...listing, status: 'removed', endedAt: now, endedReason: 'takedown', title: '', organisation: '', location: '', excerpt: '', sourceUrl: '',
