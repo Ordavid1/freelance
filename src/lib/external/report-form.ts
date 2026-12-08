@@ -37,8 +37,8 @@ export async function sendReport(
     const response = await doFetch('/api/external/report', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(await getHeaders()) },
-      // The honeypot is always sent empty: a person never fills it.
-      body: JSON.stringify({ slug, kind: values.kind, message: values.message.trim(), ...(contact ? { contact } : {}), website: '' }),
+      // The honeypot goes as typed (empty for a person): a filled one is rejected by the server instead of being accepted.
+      body: JSON.stringify({ slug, kind: values.kind, message: values.message.trim(), ...(contact ? { contact } : {}), website: values.website }),
     });
     // Every 200 is the same result, whether or not the slug exists (the server answers alike).
     if (response.status === 200) return { ok: true };

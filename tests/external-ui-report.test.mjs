@@ -60,7 +60,7 @@ test('request shape and headers', async () => {
   assert.equal(calls[0].url, '/api/external/report');
   assert.equal(calls[0].init.method, 'POST');
   assert.deepEqual({ ...calls[0].init.headers }, { 'Content-Type': 'application/json', 'x-human-token': 'tok' });
-  assert.deepEqual(JSON.parse(calls[0].init.body), { slug: 'ext:src:1', kind: 'removal', message: base.message, contact: 'a@b.co', website: '' });
+  assert.deepEqual(JSON.parse(calls[0].init.body), { slug: 'ext:src:1', kind: 'removal', message: base.message, contact: 'a@b.co', website: 'bot' });
   await form.sendReport('ext:src:1', base, { fetch: fetchMock, headers: async () => ({}) });
   assert.ok(!('contact' in JSON.parse(calls[1].init.body)));
 });
