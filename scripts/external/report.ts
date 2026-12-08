@@ -25,6 +25,8 @@ export type ReportInput = {
   };
   invalidRecords: number;
   outcomes: Record<string, number>;
+  /** Candidates whose published salary figure was under the source's monthly floor and was not kept. */
+  payDropped?: number;
   candidates: readonly ExternalCandidate[];
   scrub: ScrubCounts;
   countsByEmploymentType: Record<string, number>;
@@ -90,6 +92,7 @@ export function formatReport(result: ReportInput): string {
   out.push('Outcomes by reason');
   const reasons = [...OUTCOME_ORDER, ...Object.keys(result.outcomes).filter((k) => !OUTCOME_ORDER.includes(k))];
   for (const reason of reasons) out.push(`  ${String(result.outcomes[reason] ?? 0).padStart(7)}  ${reason}`);
+  if (result.payDropped !== undefined) out.push(`  ${String(result.payDropped).padStart(7)}  pay figure below the monthly floor, not shown (candidate kept)`);
 
   const c = result.candidates;
   out.push('');

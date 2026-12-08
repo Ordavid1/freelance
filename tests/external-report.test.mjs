@@ -154,3 +154,8 @@ test('ingest: unknown source, unknown option, missing source, missing --out valu
     assert.match(r.stderr, /usage: /);
   }
 });
+
+test('report: prints the count of pay figures dropped for being under the monthly floor', () => {
+  assert.match(formatReport(input([], { payDropped: 7 })), /\n\s+7  pay figure below the monthly floor, not shown/);
+  assert.doesNotMatch(formatReport(input([])), /monthly floor/);
+});

@@ -41,6 +41,9 @@ export const DRUSHIMAVODOT_PREFILTER_POLICY: PrefilterPolicy = {
   maxScrubRemovals: 5,
   marketHint: 'israel',
   remoteIsWorkMode: true,
+  // The feed's OpenAPI calls the figures monthly, but its data mixes hourly and per-job rates into them (1,151 of 1,957 figures
+  // are under 100 in a full pull); 3,000 a month is a floor no real monthly freelance pay in this feed falls under.
+  monthlyPayFloor: 3000,
 };
 
 // ---------------------------------------------------------------- page reading
@@ -301,6 +304,8 @@ export type DrushimavodotRunResult = {
   pull: PullFacts;
   invalidRecords: number;
   outcomes: Record<PrefilterReason | 'candidate', number>;
+  /** Candidates whose published salary figure was below the monthly floor and was therefore not shown. */
+  payDropped: number;
   candidates: ExternalCandidate[];
   scrub: ScrubCounts;
   countsByEmploymentType: Record<string, number>;
@@ -342,6 +347,7 @@ export async function runDrushimavodotPull(deps: PullDeps): Promise<Drushimavodo
     pull: { ...facts, listings: items.length },
     invalidRecords,
     outcomes,
+    payDropped: report.payDropped,
     candidates,
     scrub,
     countsByEmploymentType,

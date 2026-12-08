@@ -14,6 +14,7 @@ const policy = {
   maxScrubRemovals: 5,
   marketHint: 'israel',
   remoteIsWorkMode: true,
+  monthlyPayFloor: 3000,
 };
 
 function raw(over = {}) {
@@ -113,6 +114,24 @@ test('pay only when published', () => {
   assert.equal('pay' in run({}).candidate, false);
   assert.deepEqual(run({ salaryMin: 9000 }).candidate.pay, { currency: 'ILS', period: 'month', min: 9000 });
   assert.deepEqual(run({ salaryMax: 15000 }).candidate.pay, { currency: 'ILS', period: 'month', max: 15000 });
+});
+
+test('pay below the source floor is dropped, counted and never shown as monthly', () => {
+  const dropped = (over) => { const r = run(over); assert.equal(r.outcome, 'candidate'); return r; };
+  for (const over of [{ salaryMin: 60 }, { salaryMin: 45, salaryMax: 45 }, { salaryMin: 800, salaryMax: 1000 }, { salaryMin: 2999 }, { salaryMax: 100 }, { salaryMin: 60, salaryMax: 12000 }]) {
+    const r = dropped(over);
+    assert.equal('pay' in r.candidate, false, JSON.stringify(over));
+    assert.equal(r.payDropped, true, JSON.stringify(over));
+  }
+  assert.deepEqual(dropped({ salaryMin: 12000, salaryMax: 15000 }).candidate.pay, { currency: 'ILS', period: 'month', min: 12000, max: 15000 });
+  assert.deepEqual(dropped({ salaryMin: 3000 }).candidate.pay, { currency: 'ILS', period: 'month', min: 3000 });
+  assert.deepEqual(dropped({ salaryMax: 15000 }).candidate.pay, { currency: 'ILS', period: 'month', max: 15000 });
+  assert.equal(dropped({ salaryMin: 12000 }).payDropped, undefined);
+  assert.equal(dropped({}).payDropped, undefined, 'no figure, nothing dropped');
+  const report = createPrefilterReport();
+  for (const over of [{ salaryMin: 60 }, { salaryMin: 12000 }, {}, { salaryMax: 90 }]) tallyPrefilter(report, run(over, createSeenSet()));
+  assert.equal(report.candidates, 4);
+  assert.equal(report.payDropped, 2);
 });
 
 test('expiresAt is the earlier of the feed date and now + lifetime', () => {
