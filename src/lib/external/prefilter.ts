@@ -1,0 +1,114 @@
+import { createSeenSet, fingerprint } from './dedupe.ts';
+import type { SeenSet } from './dedupe.ts';
+import type { NormalisedListing } from './normalise.ts';
+import { totalRemoved } from './scrub.ts';
+import type {
+  ExternalCandidate,
+  ExternalEmploymentKind,
+  ExternalMarket,
+  ExternalPay,
+  ExternalSourceId,
+  ExternalWorkMode,
+} from './types.ts';
+
+export { createSeenSet };
+export type { SeenSet };
+
+/** Evaluation order; the first that applies is the only one reported. */
+export const PREFILTER_REASONS = ['expired', 'not-freelance-type', 'anonymous-recipient', 'unsafe-text', 'duplicate'] as const;
+export type PrefilterReason = (typeof PREFILTER_REASONS)[number];
+
+export type PrefilterPolicy = {
+  kindByEmploymentType: Readonly<Record<string, ExternalEmploymentKind>>;
+  maxAgeDays: number;
+  maxLifetimeDays: number;
+  maxScrubRemovals: number;
+  marketHint: ExternalMarket;
+  /** True when the source's remote flag is a real work-mode signal (a missing flag still never means on-site). */
+  remoteIsWorkMode: boolean;
+};
+
+export const DEFAULT_PREFILTER_LIMITS = { maxAgeDays: 90, maxLifetimeDays: 30, maxScrubRemovals: 5 } as const;
+
+export type PrefilterContext = { sourceId: ExternalSourceId; now: number; seen: SeenSet };
+
+export type PrefilterResult =
+  | { outcome: 'candidate'; candidate: ExternalCandidate }
+  | { outcome: 'drop'; reason: PrefilterReason };
+
+const DAY_MS = 86_400_000;
+
+function drop(reason: PrefilterReason): PrefilterResult {
+  return { outcome: 'drop', reason };
+}
+
+export function prefilter(listing: NormalisedListing, policy: PrefilterPolicy, ctx: PrefilterContext): PrefilterResult {
+  // 1 expired
+  if (listing.expiresAt !== null && listing.expiresAt <= ctx.now) return drop('expired');
+  if (listing.publishedAt < ctx.now - policy.maxAgeDays * DAY_MS) return drop('expired');
+
+  // 2 type
+  const type = listing.employmentType.trim();
+  if (!Object.hasOwn(policy.kindByEmploymentType, type)) return drop('not-freelance-type');
+  const employmentKind = policy.kindByEmploymentType[type];
+
+  // 3 held: no named recipient
+  if (listing.organisation === '') return drop('anonymous-recipient');
+
+  // 4 unsafe text
+  if (
+    listing.title === '' ||
+    totalRemoved(listing.scrub.title) > policy.maxScrubRemovals ||
+    totalRemoved(listing.scrub.organisation) > policy.maxScrubRemovals ||
+    totalRemoved(listing.scrub.excerpt) > policy.maxScrubRemovals
+  ) {
+    return drop('unsafe-text');
+  }
+
+  // 5 duplicate
+  const fp = fingerprint(listing.title, listing.organisation);
+  if (ctx.seen.has(ctx.sourceId, listing.externalId, fp)) return drop('duplicate');
+  ctx.seen.add(ctx.sourceId, listing.externalId, fp);
+
+  // 6 candidate
+  const workMode: ExternalWorkMode = policy.remoteIsWorkMode && listing.remote === true ? 'remote' : 'unknown';
+  let pay: ExternalPay | undefined;
+  if (listing.salaryMin !== null || listing.salaryMax !== null) {
+    pay = { currency: 'ILS', period: 'month' };
+    if (listing.salaryMin !== null) pay.min = listing.salaryMin;
+    if (listing.salaryMax !== null) pay.max = listing.salaryMax;
+  }
+  const expiresAt = Math.min(listing.expiresAt ?? Infinity, ctx.now + policy.maxLifetimeDays * DAY_MS);
+
+  const candidate: ExternalCandidate = {
+    sourceId: ctx.sourceId,
+    externalId: listing.externalId,
+    sourceUrl: listing.sourceUrl,
+    title: listing.title,
+    organisation: listing.organisation,
+    location: listing.location,
+    employmentKind,
+    workMode,
+    applyMode: 'external-link',
+    ...(pay ? { pay } : {}),
+    postedAt: listing.publishedAt,
+    expiresAt,
+    marketHint: policy.marketHint,
+    categoryHint: listing.category,
+    excerpt: listing.excerpt,
+    contentHash: listing.contentHash,
+    fingerprint: fp,
+  };
+  return { outcome: 'candidate', candidate };
+}
+
+export type PrefilterReport = { candidates: number; dropped: Record<PrefilterReason, number> };
+
+export function createPrefilterReport(): PrefilterReport {
+  return { candidates: 0, dropped: { expired: 0, 'not-freelance-type': 0, 'anonymous-recipient': 0, 'unsafe-text': 0, duplicate: 0 } };
+}
+
+export function tallyPrefilter(report: PrefilterReport, result: PrefilterResult): void {
+  if (result.outcome === 'candidate') report.candidates++;
+  else report.dropped[result.reason]++;
+}

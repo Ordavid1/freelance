@@ -1,0 +1,22 @@
+{
+  "total": 1,
+  "limit": 500,
+  "offset": 0,
+  "next": null,
+  "attribution": { "name": "דרושים - עבודות", "url": "https://www.drushimavodot.co.il/" },
+  "jobs": [
+    {
+      "id": "syn-hostile-1",
+      "title": "<script>alert(1)</script>Designer ‮evil‬\u0000",
+      "company": "<img src=x onerror=alert(1)>Acme ⁦hidden⁩",
+      "location": "<b>Tel Aviv</b>",
+      "category": "עיצוב",
+      "employment_type": "פרילנס",
+      "remote_work": null,
+      "description": "<script>steal()</script>Plain text ‮with override‬ and a null\u0000 byte.\nSecond line.",
+      "published_at": "2026-12-06T08:00:00Z",
+      "expires_at": "2026-12-25T08:00:00Z",
+      "url": "https://www.drushimavodot.co.il/job/syn-hostile-1?utm_source=partner&utm_medium=jobs_feed"
+    }
+  ]
+}
