@@ -141,5 +141,5 @@ test('each chip row is a named group, so identical "הכול" buttons are told a
 test('the sources footer shows the feed\'s full attribution string, domain part included', () => {
   const full = 'דרושים - עבודות (drushimavodot.co.il)';
   const html = render({ initialData: { items: many(2), sources: [{ id: 'drushimavodot', name: full, url: 'https://www.drushimavodot.co.il/' }] } });
-  assert.ok(html.includes(full));
+  assert.match(html, /דרושים - עבודות \(drushimavodot\.co\.il\)/);
 });
