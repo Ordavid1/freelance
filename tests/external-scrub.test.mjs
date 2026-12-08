@@ -61,7 +61,7 @@ test('headings are not upper-cased and link targets are counted and removed', ()
   const result = scrub('<h1>Senior role</h1><p>Apply: <a href="https://jobs.example.com/apply?id=1">here</a></p>');
   assert.match(result.text, /Senior role/);
   assert.match(result.text, /Apply:/);
-  assert.ok(!result.text.includes('example.com'));
+  assert.doesNotMatch(result.text, /example\.com/);
   assert.equal(result.removed.url, 1);
 });
 

@@ -59,7 +59,7 @@ test('the log carries a hash, never the raw url', async () => {
     await externalFetchJson('https://feed.example.org/api?secret=abc', opts(['feed.example.org'], async () => jsonResponse({})));
   } finally { console.info = orig; }
   assert.equal(lines.length, 1);
-  assert.ok(!lines[0].includes('secret=abc') && !lines[0].includes('feed.example.org'));
+  assert.doesNotMatch(lines[0], /secret=abc|feed\.example\.org/);
   assert.match(lines[0], /urlSha256/);
   assert.match(lines[0], /external_fetch/);
 });
