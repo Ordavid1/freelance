@@ -8,11 +8,12 @@ const [PER_MINUTE, PER_TEN_MINUTES] = burstLimits['mcp.request'];
 const T0 = Math.floor(1_800_000_000_000 / 600_000) * 600_000; // aligned to the start of both windows
 beforeEach(() => resetBurstLimits());
 
-test('the limits: MCP 120 per minute and 600 per ten minutes, the OAuth endpoints 60 and 300, the ideas list 30 and 120', () => {
+test('the limits: MCP 120 per minute and 600 per ten minutes, the OAuth endpoints 60 and 300, the ideas list and the external list 30 and 120', () => {
   assert.deepEqual(JSON.parse(JSON.stringify(burstLimits)), {
     'mcp.request': [{ windowMs: 60_000, max: 120 }, { windowMs: 600_000, max: 600 }],
     'oauth.request': [{ windowMs: 60_000, max: 60 }, { windowMs: 600_000, max: 300 }],
     'feedback.ideas': [{ windowMs: 60_000, max: 30 }, { windowMs: 600_000, max: 120 }],
+    'external.list': [{ windowMs: 60_000, max: 30 }, { windowMs: 600_000, max: 120 }],
   });
 });
 

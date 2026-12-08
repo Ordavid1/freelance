@@ -1,0 +1,21 @@
+/* Sibling of the native .studio-project card, deliberately neutral: grey pills, no lime (headhunter) and no red (LIVE). */
+.card{display:grid;gap:12px;box-sizing:border-box;min-width:0;margin-bottom:22px;padding:22px;border:1px solid #e6e6f1;border-radius:21px;background:#fff;color:#202438;box-shadow:0 4px 20px #61658c03}
+.tags{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.pill{display:inline-flex;align-items:center;padding:1px 7px;border:1px solid #c9ccd6;border-radius:999px;background:#f1f2f6;color:#3d4152;font-size:11px;font-weight:700;line-height:1.5}
+.source{background:#fff;border-style:dashed}
+.title{margin:4px 0 0;font-size:19px;font-weight:600;line-height:1.4;overflow-wrap:anywhere}
+.facts{display:flex;flex-wrap:wrap;gap:6px 22px;margin:0;font-size:13px}
+.facts>div{display:flex;gap:6px;min-width:0}
+.facts dt{color:#5c6072}
+.facts dd{margin:0;font-weight:600;overflow-wrap:anywhere}
+.excerpt{margin:0;max-width:65ch;font-size:13px;line-height:1.9;color:#4a4f60;white-space:pre-line;overflow-wrap:anywhere}
+.summary{padding:10px 12px;border-radius:12px;background:#f6f6fa;font-size:13px;line-height:1.8}
+.summary p{margin:4px 0 0;overflow-wrap:anywhere}
+.summaryLabel{font-size:11px;font-weight:700;color:#5c6072}
+.dates{display:flex;flex-wrap:wrap;gap:4px 16px;margin:0;font-size:12px;color:#5c6072}
+.open{justify-self:start;box-sizing:border-box;min-height:44px;display:inline-flex;align-items:center;padding:0 20px;border:1px solid #202438;border-radius:10px;background:#202438;color:#fff;font-size:14px;font-weight:600;text-decoration:none}
+.open:hover{background:#34384e}
+.open:focus-visible,.report:focus-visible{outline:3px solid #5544c2;outline-offset:3px}
+.disclosure{margin:0;font-size:12px;line-height:1.7;color:#4a4f60}
+.report{justify-self:start;min-height:44px;padding:0;border:0;background:none;color:#3d4152;font:inherit;font-size:12px;text-decoration:underline;cursor:pointer}
+@media(min-width:761px){.card{padding:28px}.title{font-size:21px}}

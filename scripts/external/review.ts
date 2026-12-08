@@ -116,7 +116,7 @@ async function main() {
     console.log(`Mode: ${mode}`);
     const result = await restore(db, positionals[0]!, context);
     console.log(describe(result));
-    console.log('Restore removes the suppression only; the listing returns on the next run if it is still in the feed.');
+    console.log('Restore removes the suppression (and a blanked takedown shell); the listing returns on the next run if it is still in the feed.');
     if (!result.ok) process.exitCode = 1;
   } else if (command === 'remove') {
     console.log(`Mode: ${mode}`);

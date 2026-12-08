@@ -165,6 +165,8 @@ export const operations = {
   'feedback.vote': { auth: { kind: 'user' }, account: 'active', limit: 'feedback.vote', errors: { ...SUPPORT, ...signIn('יש להתחבר כדי לתמוך ברעיון.') } },
   // Takedown and correction reports about external listings (docs/external-listings): guests may report, and it works with the section switched off.
   'externalProject.report': { auth: { kind: 'optionalUser' }, account: 'any', limit: 'external.report', anonymousLimit: 'external.report', humanCheck: 'external_report', errors: SUPPORT },
+  // The signed-in list of the external opportunities section (slice 3): free and ungated, so no membership check; a cheap cached read behind the in-memory per-address limit.
+  'externalProject.list': { auth: { kind: 'user' }, account: 'any', burstLimit: 'external.list', errors: signIn('יש להתחבר כדי לראות הזדמנויות מהרשת.') },
   'external.ingest': scheduler('EXTERNAL_INGEST_SCHEDULER_EMAIL', '/api/maintenance/external-listings', { notConfigured: { error: 'EXTERNAL_INGEST_NOT_CONFIGURED' } }),
   'support.webhook': { auth: { kind: 'public', reason: 'Resend inbound-email webhook: authorised by the Svix signature over the raw body, verified in the handler.' } },
   'support.slack.events': { auth: { kind: 'public', reason: 'Slack Events API webhook: authorised by the Slack request signature over the raw body, verified in the handler.' } },

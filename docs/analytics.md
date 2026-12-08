@@ -29,4 +29,6 @@ Use Reports > Acquisition > Traffic acquisition for sessions, source/medium, cam
 
 Generic click identifiers use CSS classes unless data-analytics-id is supplied. Repeated controls can share an identifier; add a stable data-analytics-id when finer reporting is required. Visible text, submitted content, profile information, and arbitrary URL query values are not deliberately included in custom parameters. Campaign values must never contain personal information. Google automatic collection settings should be reviewed in the property.
 
+External opportunities section (signed-in workspace, behind the `externalListings` switch) uses the generic `ui_click` with these stable ids, never any listing text, title or slug: `external-open-<sourceId>` (the button to the source), `external-report-open-<sourceId>` (opens the takedown dialog), `external-report-send` (sends the report) and `external-show-more`. The click-out rate is those clicks over `page_view` of the workspace path.
+
 Browser blocking, consent choices and network failures can prevent analytics delivery. This is browser analytics, not an authoritative transaction ledger. Successful writes remain recorded in the application database. No production event delivery or property configuration has been verified in this workspace.
