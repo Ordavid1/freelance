@@ -7,12 +7,12 @@ import { firestore } from '@/lib/db/firestore';
 // console, or automatically by the budget guard (POST /api/maintenance/budget), which stops every feature
 // listed in BUDGET_STOPPED_FEATURES below.
 //
-// 'feedback' and 'feedbackVotes' are the exception: no environment variable, on only while their document has `enabled: true`.
+// 'feedback', 'feedbackVotes' and 'externalListings' are the exception: no environment variable, on only while their document has `enabled: true`.
 // 'feedbackVotes' (the ideas screen) also needs 'feedback' on; callers check both.
 //
 // Re-enabling is deliberately manual (docs/security-operations.md): nothing in the app turns a switch back on.
 
-export type RuntimeFeature = 'ai' | 'mcp' | 'feedback' | 'feedbackVotes';
+export type RuntimeFeature = 'ai' | 'mcp' | 'feedback' | 'feedbackVotes' | 'externalListings';
 
 // Whether the budget guard switches the feature off when spend crosses the cut-off. Exhaustive on purpose: a new
 // feature is a compile error here until someone decides whether the budget stops it.
@@ -21,6 +21,7 @@ const STOPPED_BY_BUDGET: Record<RuntimeFeature, boolean> = {
   mcp: true, // a public endpoint whose traffic other people decide
   feedback: false, // its AI triage already stops with 'ai' (featureEnabled('ai') in src/lib/feedback/triage.ts) and the intake itself costs nothing
   feedbackVotes: false, // no cost: a vote is one small write by a signed-in, rate-limited account
+  externalListings: false, // its only cost is the model call, which already stops with 'ai' (featureEnabled('ai') before every classification)
 };
 
 /** The features the budget guard switches off, in the order it does so. Derived from STOPPED_BY_BUDGET. */
@@ -39,13 +40,14 @@ function envEnabled(feature: RuntimeFeature): boolean {
     case 'mcp': return process.env.MCP_ENABLED === 'true';
     // Opt-in with no variable at all: the Firestore document is the only switch (see OPT_IN_DOCUMENT).
     case 'feedback':
-    case 'feedbackVotes': return true;
+    case 'feedbackVotes':
+    case 'externalListings': return true;
   }
 }
 
 // Features whose Firestore document must say `enabled: true` for the feature to run. A missing document, a
 // document without the flag and an unreadable document all mean off, so the feature never starts by accident.
-const OPT_IN_DOCUMENT: ReadonlySet<RuntimeFeature> = new Set(['feedback', 'feedbackVotes']);
+const OPT_IN_DOCUMENT: ReadonlySet<RuntimeFeature> = new Set(['feedback', 'feedbackVotes', 'externalListings']);
 
 /**
  * Whether the feature may run now: the environment value, then the Firestore switch (cached for 30 s per

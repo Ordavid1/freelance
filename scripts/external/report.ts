@@ -1,5 +1,6 @@
 // Dry-run report (brief section 5). Pure: takes the run result and returns plain text. Listing text appears
 // only in the sample cards; everything else is counts.
+import type { Decision } from '../../src/lib/external/decide.ts';
 import type { ScrubCounts } from '../../src/lib/external/scrub.ts';
 import type { ExternalCandidate } from '../../src/lib/external/types.ts';
 
@@ -129,4 +130,23 @@ export function formatReport(result: ReportInput): string {
     out.push(`   ${oneLine(x.sourceUrl, 300)}`);
   });
   return `${out.join('\n')}\n`;
+}
+
+/** Counts by outcome and hold reason for `ingest.ts --classify`. No listing text, only numbers and codes. */
+export function formatDecisionSummary(input: { candidates: number; classified: number; decisions: ReadonlyArray<Decision>; failures: number }): string {
+  const outcomes: Record<string, number> = {};
+  const reasons: Record<string, number> = {};
+  for (const decision of input.decisions) {
+    outcomes[decision.outcome] = (outcomes[decision.outcome] ?? 0) + 1;
+    if (decision.outcome === 'held') for (const reason of decision.reasons) reasons[reason] = (reasons[reason] ?? 0) + 1;
+  }
+  const rows = (counts: Record<string, number>) => Object.entries(counts).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([key, n]) => `  ${key}: ${n}`);
+  return [
+    '',
+    `Decisions (dry run, auto-publish assumed on; ${input.classified} of ${input.candidates} candidates sent to the model, ${input.failures} model failures)`,
+    ...(rows(outcomes).length ? rows(outcomes) : ['  (none)']),
+    'Hold reasons',
+    ...(rows(reasons).length ? rows(reasons) : ['  (none)']),
+    '',
+  ].join('\n');
 }

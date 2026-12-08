@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { formatReport } from '../scripts/external/report.ts';
+import { formatDecisionSummary, formatReport } from '../scripts/external/report.ts';
 
 const NOW = Date.parse('2026-12-08T12:00:00Z');
 const DAY = 86_400_000;
@@ -127,11 +127,52 @@ function ingest(args) {
   });
 }
 
-test('ingest: --commit exits 2 with the slice-1 message', () => {
-  const r = ingest(['drushimavodot', '--commit']);
-  assert.equal(r.status, 2);
-  assert.match(r.stderr, /not available in slice 1/);
-  assert.equal(r.stdout, '');
+test('ingest: --commit needs --project and --actor, and exits 2 before any access', () => {
+  for (const args of [
+    ['drushimavodot', '--commit'],
+    ['drushimavodot', '--commit', '--actor', 'or'],
+    ['drushimavodot', '--commit', '--project', 'some-project'],
+    ['drushimavodot', '--commit', '--project', 'some-project', '--actor', 'bad actor!'],
+    ['drushimavodot', '--commit', '--project', 'p', '--actor', 'or', '--classify'],
+    ['drushimavodot', '--commit', '--project', 'p', '--actor', 'or', '--out', '/tmp/x.txt'],
+    ['drushimavodot', '--project', 'p'],
+    ['drushimavodot', '--project'],
+    ['drushimavodot', '--commit', '--bogus'],
+  ]) {
+    const r = ingest(args);
+    assert.equal(r.status, 2, JSON.stringify(args));
+    assert.match(r.stderr, /usage: /);
+    assert.equal(r.stdout, '');
+  }
+});
+
+test('ingest: --classify and --commit refuse when the model is not configured, before any access', () => {
+  const env = { ...process.env };
+  delete env.VERTEX_MODEL_ID;
+  delete env.GOOGLE_CLOUD_PROJECT;
+  for (const args of [['drushimavodot', '--classify'], ['drushimavodot', '--commit', '--project', 'p', '--actor', 'or']]) {
+    const r = spawnSync(process.execPath, ['--experimental-transform-types', 'scripts/external/ingest.ts', ...args], { cwd: ROOT, encoding: 'utf8', timeout: 20_000, env });
+    assert.equal(r.status, 2, JSON.stringify(args));
+    assert.match(r.stderr, /VERTEX_MODEL_ID/);
+  }
+});
+
+test('ingest: the usage line names the commit and classify options', () => {
+  const r = ingest(['drushimavodot', '--bogus']);
+  assert.match(r.stderr, /--classify/);
+  assert.match(r.stderr, /--commit --project <gcp-project-id> --actor <name>/);
+});
+
+test('report: decision summary prints counts and codes only', () => {
+  const text = formatDecisionSummary({
+    candidates: 5, classified: 4, failures: 1,
+    decisions: [{ outcome: 'active' }, { outcome: 'held', reasons: ['low-confidence', 'flagged'] }, { outcome: 'held', reasons: ['low-confidence'] }, { outcome: 'reject' }],
+  });
+  assert.match(text, /4 of 5 candidates/);
+  assert.match(text, /held: 2/);
+  assert.match(text, /low-confidence: 2/);
+  assert.match(text, /flagged: 1/);
+  assert.match(formatDecisionSummary({ candidates: 0, classified: 0, failures: 0, decisions: [] }), /\(none\)/);
 });
 
 test('ingest: --out inside the repository is refused, and nothing is written', () => {

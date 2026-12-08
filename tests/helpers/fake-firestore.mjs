@@ -1,5 +1,5 @@
 // Minimal in-memory Firestore for route tests: collections, docs, get/create/set(merge)/update/delete,
-// getAll, equality queries (dotted paths) and transactions. A transaction buffers its writes until commit and,
+// getAll, queries (== and single-field ranges, orderBy, limit; dotted paths) and transactions. A transaction buffers its writes until commit and,
 // like the real one, re-runs when a collection it read was written by someone else in the meantime.
 export const DELETE_FIELD = Symbol('delete-field');
 
@@ -29,6 +29,7 @@ export function createFakeFirestore(seed = {}) {
   const store = new Map(Object.entries(seed).map(([name, docs]) => [name, new Map(Object.entries(docs))]));
   const versions = new Map();
   const writes = [];
+  const queries = []; // every query that ran: { collection, filters: [[field, op]], orderBy }, so a test can assert no composite index is needed
   let autoId = 0;
   const col = (name) => { if (!store.has(name)) store.set(name, new Map()); return store.get(name); };
   const snapshot = (name, id) => {
@@ -52,12 +53,28 @@ export function createFakeFirestore(seed = {}) {
     update: async (data) => apply({ type: 'update', name, id, data }),
     delete: async () => apply({ type: 'delete', name, id }),
   });
-  const query = (name, filters = [], max = Infinity) => ({
-    __kind: 'query', collection: name,
-    where: (field, op, value) => { if (op !== '==') throw new Error('Only equality queries are supported'); return query(name, [...filters, [field, value]], max); },
-    limit: (n) => query(name, filters, n),
+  const COMPARE = { '==': (a, b) => a === b, '<': (a, b) => a < b, '<=': (a, b) => a <= b, '>': (a, b) => a > b, '>=': (a, b) => a >= b };
+  // Like Firestore, a range or orderBy only matches documents that have the field, and a range compares numbers with numbers.
+  const query = (name, filters = [], max = Infinity, order = null) => ({
+    __kind: 'query', collection: name, filters, order,
+    where: (field, op, value) => {
+      if (!COMPARE[op]) throw new Error(`Unsupported query operator ${op}`);
+      return query(name, [...filters, [field, value, op]], max, order);
+    },
+    orderBy: (field, direction = 'asc') => query(name, filters, max, { field, direction }),
+    limit: (n) => query(name, filters, n, order),
     get: async () => {
-      const docs = [...col(name).entries()].filter(([, data]) => filters.every(([field, value]) => read(data, field) === value)).slice(0, max).map(([id]) => snapshot(name, id));
+      queries.push({ collection: name, filters: filters.map(([field, , op = '==']) => [field, op]), orderBy: order?.field ?? null });
+      let entries = [...col(name).entries()].filter(([, data]) => filters.every(([field, value, op = '==']) => {
+        const actual = read(data, field);
+        if (op === '==') return actual === value;
+        return actual !== undefined && actual !== null && typeof actual === typeof value && COMPARE[op](actual, value);
+      }));
+      if (order) {
+        entries = entries.filter(([, data]) => read(data, order.field) !== undefined)
+          .sort((a, b) => (read(a[1], order.field) < read(b[1], order.field) ? -1 : read(a[1], order.field) > read(b[1], order.field) ? 1 : 0) * (order.direction === 'desc' ? -1 : 1));
+      }
+      const docs = entries.slice(0, max).map(([id]) => snapshot(name, id));
       return { empty: docs.length === 0, docs, size: docs.length };
     },
   });
@@ -69,6 +86,7 @@ export function createFakeFirestore(seed = {}) {
   return {
     collection,
     writes,
+    queries,
     docs: (name) => Object.fromEntries(col(name)),
     getAll: async (...refs) => refs.map((ref) => snapshot(ref.collection, ref.id)),
     runTransaction: async (work) => {

@@ -9,7 +9,7 @@ import { GoogleAuth } from 'google-auth-library';
 // when the token is valid, was minted for this action on this site, and scores at least RECAPTCHA_MIN_SCORE.
 // Enabled only when RECAPTCHA_SITE_KEY and GOOGLE_CLOUD_PROJECT are set; otherwise every request passes.
 
-export type HumanCheckAction = 'support_message' | 'feedback_submit' | 'ai_profile' | 'ai_project_brief';
+export type HumanCheckAction = 'support_message' | 'feedback_submit' | 'ai_profile' | 'ai_project_brief' | 'external_report';
 
 export const HUMAN_TOKEN_HEADER = 'x-human-token';
 const MAX_TOKEN_LENGTH = 8192;
@@ -17,7 +17,7 @@ const DEFAULT_MIN_SCORE = 0.5;
 const PROVIDER_TIMEOUT_MS = 5000;
 // Anonymous actions have no per-account limit behind them, so an outage of the provider must not open them (fail closed).
 // Signed-in AI actions are still bounded by per-account and global limits, so an outage must not block paying users (fail open).
-const FAIL_CLOSED: ReadonlySet<HumanCheckAction> = new Set(['support_message', 'feedback_submit']);
+const FAIL_CLOSED: ReadonlySet<HumanCheckAction> = new Set(['support_message', 'feedback_submit', 'external_report']);
 
 function config() {
   const siteKey = process.env.RECAPTCHA_SITE_KEY?.trim();
