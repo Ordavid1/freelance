@@ -4,7 +4,7 @@
 import { z } from 'zod';
 import type { Firestore } from 'firebase-admin/firestore';
 import {
-  EXTERNAL_REPORTS_COLLECTION, addReport, getListing, getSource, listingDocId, patchSource, setSuppression, writeListing,
+  EXTERNAL_REPORTS_COLLECTION, addReport, getListing, getSource, listingDocId, patchSource, removedShell, setSuppression, writeListing,
   type ReportDoc, type ReportKind,
 } from './store.ts';
 import type { ExternalSourceId } from './types.ts';
@@ -64,16 +64,14 @@ export async function handleReport(db: Firestore, input: ReportBody, deps: Repor
 
   const report: ReportDoc = {
     slug: input.slug, sourceId: sourceId as ExternalSourceId, kind: input.kind as ReportKind, message: input.message,
-    ...(input.contact ? { contact: input.contact } : {}), status: 'open', createdAt: now,
+    ...(input.contact ? { contact: input.contact } : {}), status: 'open', createdAt: now, matched: Boolean(listing),
   };
   const reportId = await addReport(db, report);
 
   // A listing already removed keeps its original endedAt and suppression; only the report is new.
   if (input.kind === 'removal' && listing && listing.status !== 'removed') {
     // Text and link go at once; ids, hashes and the fingerprint stay so the same listing is never published again.
-    await writeListing(db, id, {
-      ...listing, status: 'removed', endedAt: now, endedReason: 'takedown', title: '', organisation: '', location: '', excerpt: '', sourceUrl: '',
-    });
+    await writeListing(db, id, removedShell(listing, now));
     await setSuppression(db, id, { sourceId: listing.sourceId, reason: 'takedown', at: now, by: 'report' });
     // Ids only: no listing text, contact or message ever reaches the log.
     deps.log('external_listing_removed', { slug: input.slug, sourceId, reportId }, 'INFO');
@@ -87,8 +85,15 @@ export async function handleReport(db: Firestore, input: ReportBody, deps: Repor
 async function checkCircuit(db: Firestore, sourceId: string, source: Awaited<ReturnType<typeof getSource>>, now: number, deps: ReportDeps): Promise<void> {
   if (!source || source.pausedReason) return;
   const snapshot = await db.collection(EXTERNAL_REPORTS_COLLECTION).where('sourceId', '==', sourceId).get();
-  const recent = snapshot.docs.filter((doc) => Number((doc.data() as ReportDoc).createdAt) >= now - REPORT_BREAKER_WINDOW_MS).length;
+  // Only removal reports about listings that existed count, by distinct listing: junk slugs, claims, corrections and
+  // repeats of one listing are stored for the reviewer but cannot pause the source. Filtered in memory (no composite index).
+  const slugs = new Set<string>();
+  for (const doc of snapshot.docs) {
+    const report = doc.data() as ReportDoc;
+    if (report.kind === 'removal' && report.matched === true && Number(report.createdAt) >= now - REPORT_BREAKER_WINDOW_MS) slugs.add(report.slug);
+  }
+  const recent = slugs.size;
   if (recent < REPORT_BREAKER_COUNT) return;
   await patchSource(db, sourceId, { pausedReason: 'reports' });
-  deps.log('external_reports_circuit_open', { sourceId, reports24h: recent }, 'ERROR');
+  deps.log('external_reports_circuit_open', { sourceId, removedListings24h: recent }, 'ERROR');
 }

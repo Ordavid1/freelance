@@ -110,6 +110,8 @@ export type ReportKind = 'removal' | 'claim' | 'correction';
 export type ReportStatus = 'open' | 'done' | 'dismissed';
 export type ReportDoc = {
   slug: string;
+  /** The listing existed when the report arrived. Only matched removal reports feed the circuit breaker. */
+  matched?: boolean;
   sourceId: ExternalSourceId;
   kind: ReportKind;
   message: string;
@@ -328,4 +330,13 @@ export async function sweep(db: Firestore, now: number, { maxDocs = SWEEP_MAX_DO
     for (const doc of snapshot.docs) { await doc.ref.delete(); counts[key] += 1; left -= 1; }
   }
   return counts;
+}
+
+/**
+ * A taken-down listing: text, link and pay go at once; ids, hashes and the fingerprint stay so the same listing is never
+ * published again. One shape for the report route and the review tool.
+ */
+export function removedShell(listing: StoredListing, now: number): StoredListing {
+  const { pay: _pay, ...rest } = listing;
+  return { ...rest, title: '', organisation: '', location: '', excerpt: '', sourceUrl: '', status: 'removed', hold: null, endedAt: now, endedReason: 'takedown' };
 }

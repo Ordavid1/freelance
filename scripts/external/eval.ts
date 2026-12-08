@@ -10,7 +10,6 @@ import { fileURLToPath } from 'node:url';
 import { classifyListing, EXTERNAL_CLASSIFY_PROMPT_VERSION, type ExternalClassification } from '../../src/lib/external/classify.ts';
 import { evaluate, meetsThresholds, MARKET_ACCURACY_THRESHOLD, MAX_UNSAFE_PUBLISHED, PRECISION_THRESHOLD, type GoldItem } from '../../src/lib/external/eval.ts';
 import type { ExternalCandidate } from '../../src/lib/external/types.ts';
-import { Timestamp } from 'firebase-admin/firestore';
 import { fail, openFirestore, parseCli } from '../headhunters/cli.ts';
 import { makeScriptGenerate } from './vertex.ts';
 
@@ -57,7 +56,7 @@ async function main() {
 
   if (options.commit) {
     const db = openFirestore(options.values.get('project')!);
-    const evalRecord = { promptVersion: EXTERNAL_CLASSIFY_PROMPT_VERSION, at: Timestamp.now(), precision: metrics.precision, marketAccuracy: metrics.marketAccuracy, unsafePublished: metrics.unsafePublished };
+    const evalRecord = { promptVersion: EXTERNAL_CLASSIFY_PROMPT_VERSION, at: Date.now(), precision: metrics.precision, marketAccuracy: metrics.marketAccuracy, unsafePublished: metrics.unsafePublished };
     await db.collection('externalSources').doc(sourceId).set({ eval: evalRecord }, { merge: true });
     console.log(`Stored externalSources/${sourceId}.eval (by script:${actor}).`);
   } else console.log('Dry run: nothing was stored. Re-run with --commit --project <id> --actor <name> to store the result.');

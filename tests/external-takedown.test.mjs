@@ -91,29 +91,55 @@ test('claim and correction only store the report', async () => {
   }
 });
 
-test('circuit breaker: three reports in 24 hours pause the source once, active listings stay', async () => {
-  const { db, deps, logs } = setup();
-  const send = (kind = 'correction') => handleReport(db, reportBodySchema.parse(body({ kind })), deps);
-  await send(); await send();
+const slugN = (n) => `ext:${SRC}:ext-${n}`;
+function setupMany(count = 4) {
+  const listings = Object.fromEntries(Array.from({ length: count }, (_, i) => [listingDocId(SRC, `ext-${i + 1}`), storedListing({ externalId: `ext-${i + 1}` })]));
+  const made = setup({ listing: null });
+  for (const [id, listing] of Object.entries(listings)) made.db.collection('externalProjects').doc(id).set(listing);
+  return made;
+}
+
+test('circuit breaker: removals of three distinct existing listings in 24 hours pause the source once', async () => {
+  const { db, deps, logs } = setupMany();
+  const send = (n) => handleReport(db, reportBodySchema.parse(body({ slug: slugN(n) })), deps);
+  await send(1); await send(2);
   assert.equal(db.docs('externalSources')[SRC].pausedReason, undefined);
-  await send();
+  await send(3);
   assert.equal(db.docs('externalSources')[SRC].pausedReason, 'reports');
-  assert.equal(db.docs('externalProjects')[ID].status, 'active');
   const opened = () => logs.filter((l) => l.event === 'external_reports_circuit_open');
   assert.equal(opened().length, 1);
   assert.equal(opened()[0].severity, 'ERROR');
-  await send(); // already paused: no second pause, no second line
+  await send(4); // already paused: no second pause, no second line
   assert.equal(opened().length, 1);
+});
+
+test('circuit breaker ignores junk slugs, claims, corrections and repeats of one listing', async () => {
+  const { db, deps } = setupMany();
+  const send = (patch) => handleReport(db, reportBodySchema.parse(body(patch)), deps);
+  for (let i = 1; i <= 4; i += 1) await send({ slug: `ext:${SRC}:nope-${i}`, kind: 'correction' });
+  for (let i = 1; i <= 4; i += 1) await send({ slug: `ext:${SRC}:nope-${i}`, kind: 'removal' });
+  for (let i = 1; i <= 4; i += 1) await send({ slug: slugN(i), kind: 'claim' });
+  for (let i = 1; i <= 4; i += 1) await send({ slug: slugN(i), kind: 'correction' });
+  for (let i = 0; i < 5; i += 1) await send({ slug: slugN(1), kind: 'removal' });
+  assert.equal(db.docs('externalSources')[SRC].pausedReason, undefined);
+  assert.ok(Object.keys(db.docs('externalReports')).length >= 20, 'every report is still stored for the reviewer');
 });
 
 test('circuit breaker keeps an existing pause reason and ignores old reports', async () => {
   const paused = setup({ source: storedSource({ pausedReason: 'manual' }) });
-  for (let i = 0; i < 3; i += 1) await handleReport(paused.db, reportBodySchema.parse(body({ kind: 'claim' })), paused.deps);
+  for (let i = 0; i < 3; i += 1) await paused.db.collection('externalReports').add({ slug: slugN(i + 10), sourceId: SRC, kind: 'removal', matched: true, message: 'new report text', status: 'open', createdAt: NOW });
+  await handleReport(paused.db, reportBodySchema.parse(body({ kind: 'claim' })), paused.deps);
   assert.equal(paused.db.docs('externalSources')[SRC].pausedReason, 'manual');
   const old = setup();
-  for (let i = 0; i < 3; i += 1) await old.db.collection('externalReports').add({ slug: SLUG, sourceId: SRC, kind: 'claim', message: 'old report text', status: 'open', createdAt: NOW - 3 * 86_400_000 });
-  await handleReport(old.db, reportBodySchema.parse(body({ kind: 'claim' })), old.deps);
-  assert.equal(old.db.docs('externalSources')[SRC].pausedReason, undefined, 'three old reports and one new one are not three in a day');
+  for (let i = 0; i < 3; i += 1) await old.db.collection('externalReports').add({ slug: slugN(i + 10), sourceId: SRC, kind: 'removal', matched: true, message: 'old report text', status: 'open', createdAt: NOW - 3 * 86_400_000 });
+  await handleReport(old.db, reportBodySchema.parse(body()), old.deps);
+  assert.equal(old.db.docs('externalSources')[SRC].pausedReason, undefined, 'three old removals and one new one are not three in a day');
+});
+
+test('a guest removal blanks pay like the operator removal', async () => {
+  const { db, deps } = setup({ listing: storedListing({ pay: { min: 5000, currency: 'ILS', period: 'month' } }) });
+  await handleReport(db, reportBodySchema.parse(body()), deps);
+  assert.equal(db.docs('externalProjects')[ID].pay, undefined);
 });
 
 test('it needs no switch: the library never reads one and sends nothing', async () => {

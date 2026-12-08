@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { createFakeFirestore } from './helpers/fake-firestore.mjs';
 import { DAY, NOW, storedListing, storedSource } from './helpers/external-fixtures.mjs';
 import { EXTERNAL_CLASSIFY_PROMPT_VERSION } from '../src/lib/external/classify.ts';
-import { approve, listForReview, listReportsForReview, reject, remove, resolveReport, restore, REVIEW_APPROVABLE, setSource, shouldAudit, stats } from '../src/lib/external/review.ts';
+import { approve, auditListings, listForReview, listReportsForReview, reject, remove, resolveReport, restore, REVIEW_APPROVABLE, setSource, shouldAudit, stats } from '../src/lib/external/review.ts';
 import { listingDocId } from '../src/lib/external/store.ts';
 
 const SRC = 'drushimavodot';
@@ -218,6 +218,63 @@ test('the 5% audit selection is deterministic and about one in twenty', () => {
   for (const id of first) assert.equal(Number.parseInt(id.split('__')[1].slice(0, 8), 16) % 20, 0);
   assert.equal(shouldAudit(first[0]), shouldAudit(first[0].split('__')[1]));
   assert.equal(shouldAudit('not-a-hash'), false);
+});
+
+test('audit ok marks the sample listing and pendingAudit drops; one audit record', async () => {
+  const db = setup({ listings: { a: storedListing({ externalId: 'a', audit: 'pending' }), b: storedListing({ externalId: 'b', audit: 'pending' }) }, source: storedSource({ trust: { reviewed: 30, autoPublish: true } }) });
+  assert.equal((await stats(db, SRC)).pendingAudit, 2);
+  const [result] = await auditListings(db, [slugOf('a')], { ...ctx, result: 'ok' });
+  assert.equal(result.ok, true);
+  assert.equal(db.docs('externalProjects')[idOf('a')].audit, 'ok');
+  assert.equal(db.docs('externalProjects')[idOf('a')].status, 'active');
+  assert.equal(db.docs('externalSources')[SRC].trust.autoPublish, true, 'a good answer changes nothing else');
+  assert.equal((await stats(db, SRC)).pendingAudit, 1);
+  assert.deepEqual(audits(db).map((r) => [r.action, r.result]), [['external.audit', 'ok']]);
+  const again = await auditListings(db, [slugOf('a')], { ...ctx, result: 'ok' });
+  assert.equal(again[0].ok, false);
+  assert.equal(again[0].code, 'NOT_PENDING');
+});
+
+test('audit bad removes the listing, suppresses it and turns auto-publish off in one transaction', async () => {
+  const db = setup({ listings: { a: storedListing({ externalId: 'a', audit: 'pending', pay: { min: 1, currency: 'ILS', period: 'month' } }) }, source: storedSource({ trust: { reviewed: 30, autoPublish: true } }) });
+  const [result] = await auditListings(db, [slugOf('a')], { ...ctx, result: 'bad' });
+  assert.equal(result.ok, true);
+  const listing = db.docs('externalProjects')[idOf('a')];
+  assert.equal(listing.status, 'removed');
+  assert.equal(listing.audit, 'bad');
+  assert.equal(listing.title, '');
+  assert.equal(listing.pay, undefined);
+  assert.equal(db.docs('externalSuppressions')[idOf('a')].reason, 'takedown');
+  assert.deepEqual(db.docs('externalSources')[SRC].trust, { reviewed: 30, autoPublish: false });
+  const [record] = audits(db);
+  assert.equal(record.action, 'external.audit');
+  assert.equal(record.result, 'bad');
+});
+
+test('audit dry run writes nothing; missing, malformed and unmarked refuse', async () => {
+  const db = setup({ listings: { a: storedListing({ externalId: 'a', audit: 'pending' }), plain: storedListing({ externalId: 'plain' }) }, source: storedSource({ trust: { reviewed: 30, autoPublish: true } }) });
+  const before = JSON.stringify([db.docs('externalProjects'), db.docs('externalSources')]);
+  const [dry] = await auditListings(db, [slugOf('a')], { ...ctx, commit: false, result: 'bad' });
+  assert.equal(dry.ok, true);
+  assert.equal(dry.applied, false);
+  assert.equal(JSON.stringify([db.docs('externalProjects'), db.docs('externalSources')]), before);
+  assert.equal(audits(db).length, 0);
+  const refused = await auditListings(db, [slugOf('missing'), 'nope', slugOf('plain')], { ...ctx, result: 'ok' });
+  assert.deepEqual(refused.map((r) => r.code), ['NOT_FOUND', 'INVALID_SLUG', 'NOT_PENDING']);
+});
+
+test('source --reset-baseline clears lastCompleteCount only, with an audit record, and is a dry run by default', async () => {
+  const db = setup({ source: storedSource({ lastCompleteCount: 100, failures: 0 }) });
+  const dry = await setSource(db, SRC, { kind: 'reset-baseline' }, { ...ctx, commit: false });
+  assert.equal(dry.ok, true);
+  assert.equal(db.docs('externalSources')[SRC].lastCompleteCount, 100);
+  const done = await setSource(db, SRC, { kind: 'reset-baseline' }, ctx);
+  assert.equal(done.ok, true);
+  const source = db.docs('externalSources')[SRC];
+  assert.equal(source.lastCompleteCount, undefined);
+  assert.equal(source.enabled, true);
+  assert.equal(audits(db)[0].action, 'external.source.reset-baseline');
+  assert.equal((await setSource(db, 'unknown-source', { kind: 'reset-baseline' }, ctx)).ok, false);
 });
 
 function runCli(args) {

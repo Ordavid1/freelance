@@ -23,7 +23,7 @@ Or does these in this order; nothing here is done by the code.
 2. Create and enable the source: `npm run external:review -- source drushimavodot --enable --project <id> --commit --actor <name>`.
 3. First run by hand, dry then real: `npm run external:ingest -- drushimavodot --classify` (needs `VERTEX_MODEL_ID` and `GOOGLE_CLOUD_PROJECT`), then `npm run external:ingest -- drushimavodot --commit --project <id> --actor <name>`. Everything lands as `held`: with auto-publish off, row 9 of the decision table holds every good listing as `review-required`.
 4. Review the held listings: `external:review list`, then `approve` (see below). Auto-publish stays off until at least 25 listings are reviewed and a stored eval for the current prompt version meets the thresholds (`source <id> --auto-publish on` refuses otherwise).
-5. Create the Cloud Scheduler job and set `EXTERNAL_INGEST_SCHEDULER_EMAIL` (guard 3), and create the `runtimeSwitches/externalListings` document with `enabled: true` (guard 1).
+5. Create the Cloud Scheduler job (every 10 minutes: the route skips sources that are `not-due`, so the cadence is the source's own interval; set the attempt deadline to at least 300 seconds, because a run is capped at 150 seconds from its start and the pull and the sweep come on top, and the Scheduler default is 180) and set `EXTERNAL_INGEST_SCHEDULER_EMAIL` (guard 3), and create the `runtimeSwitches/externalListings` document with `enabled: true` (guard 1).
 6. Later, slice 3 adds the pages that import the reader (guard 4).
 
 To stop: set the switch to `enabled: false`, or `source <id> --disable`, or `source <id> --pause manual`. Instances notice the switch within 30 seconds.
@@ -55,7 +55,8 @@ A listing's own expiry is the feed's expiry, never later than 30 days after we f
 
 - The answer is always 200 `{ ok: true }` for a well-formed request, whether or not the slug exists, so it cannot be used to probe. Malformed is 400; a store failure is 503.
 - A `removal` report removes the listing at once: status `removed`, title, organisation, location, excerpt and link blanked, the id and hashes kept, a `takedown` suppression written, the public cache dropped immediately. `claim` and `correction` are stored for a person.
-- Circuit breaker: three or more reports for one source in 24 hours pause that source (`pausedReason: 'reports'`) and log `external_reports_circuit_open`. `source <id> --resume` clears it after a person has looked.
+- **Way back from a report takedown.** One guest report removes a listing at once, by design (it fails closed). If the report was wrong, `review.ts restore <slug> --commit --actor <name>` removes the suppression and deletes the blanked shell; the listing returns on the next run if it is still in the feed.
+- Circuit breaker: removal reports about three distinct existing listings of one source in 24 hours pause that source (`pausedReason: 'reports'`) and log `external_reports_circuit_open`. Reports about unknown slugs, `claim` and `correction` reports, and repeats about one listing are stored for the reviewer but never count. Residual risk: the slugs are public, so someone with three real ones can still trip it; `source <id> --resume` clears it after a person has looked, and the ERROR line makes it visible.
 - No email, no Slack message, nobody is contacted. Reports are read with `external:review reports` and closed with `resolve-report`.
 
 ## The decision table
@@ -97,11 +98,12 @@ All four run with `node --experimental-transform-types`; the npm names are `exte
 | `approve <slug...>` | publish held listings whose holds are all approvable; counts toward `trust.reviewed` |
 | `reject <slug...>` | suppress and delete |
 | `restore <slug>` | remove the suppression only; the listing returns on the next run if still in the feed |
-| `remove <slug> --reason "..."` | take a listing down (blank text, `removed`, suppression) |
+| `remove <slug> --reason "..."` | take a listing down (blank text and pay, `removed`, suppression) |
+| `audit <slug...> --result ok\|bad` | close the weekly audit sample: `ok` marks it; `bad` removes the listing and turns `trust.autoPublish` off in the same transaction (turning it back on stays behind the eval and 25-reviewed gate) |
 | `reports` | open reports |
 | `resolve-report <id> --action remove\|dismiss` | close a report, removing the listing or not |
 | `stats` | counts by status, hold reason, suppression, open reports, trust, pause |
-| `source <id> --enable \| --disable \| --pause <reason> \| --resume \| --auto-publish on\|off` | exactly one per call; pause reasons are `failures`, `reports`, `source-refused`, `licence-invalid`, `manual` |
+| `source <id> --enable \| --disable \| --pause <reason> \| --resume \| --reset-baseline \| --auto-publish on\|off` | exactly one per call; `--reset-baseline` clears `lastCompleteCount` (see `external_source_shrink`); pause reasons are `failures`, `reports`, `source-refused`, `licence-invalid`, `manual` |
 
 `--auto-publish on` is refused unless 25 listings are reviewed and the stored eval is for the current prompt version and meets the thresholds. `--project` may come from `GOOGLE_CLOUD_PROJECT`.
 
@@ -116,9 +118,9 @@ Structured JSON lines; counts and ids only, never listing text.
 | Event | Severity | Meaning |
 | --- | --- | --- |
 | `external_source_failed` | ERROR | a pull or run failed; the `reason` field says why (`licence-invalid`, `source-refused`, `failures`, `exception`, `sweep`, `record`, or the incomplete-pull reason). `paused: true` means the source stopped itself after five failures or a 403 or 410 |
-| `external_source_shrink` | ERROR | a complete pull is suspiciously smaller than the last one; nothing was expired and the counters were not advanced |
+| `external_source_shrink` | ERROR | a complete pull is suspiciously smaller than the last one; nothing was expired and the counters were not advanced. Look at the feed with the dry-run script (`external:ingest`). A real, lasting drop: `source <id> --reset-baseline --commit` (the next complete pull sets the new size and expires nothing; the one after expires what left). An outage: wait. Without the reset every later run is suspicious again and the reader hides the source once the last complete pull is older than three intervals |
 | `external_parse_drop` | WARNING | more than 1% of the feed's records could not be read: the feed format may have changed |
-| `external_reports_circuit_open` | ERROR | three reports in 24 hours paused the source; look at the reports before resuming |
+| `external_reports_circuit_open` | ERROR | removal reports about three distinct existing listings in 24 hours paused the source; look at the reports before resuming |
 | `external_listing_removed` | INFO | a takedown report removed a listing (slug, source and report id only). Not a fault; count it to see takedown volume |
 
 Also logged, lower priority: `external_classify_failed` (model calls failed in a run), `external_item_failed` (one listing failed), `external_revalidate_failed`, `external_report_failed` and `external_ingest_failed` (route-level 503).

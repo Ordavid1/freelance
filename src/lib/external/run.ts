@@ -1,8 +1,7 @@
 // WP5: one source run (slice 2 brief 2.3, steps 1 to 7). Every effect is injected (`RunDeps`), so the route, the script and
 // the tests share this code. Counts only in runs and logs: no listing text ever reaches them.
 import type { Firestore } from 'firebase-admin/firestore';
-import { decide } from './decide.ts';
-import { shouldAudit } from './review.ts';
+import { decide, shouldAudit } from './decide.ts';
 import type { Decision, HoldReason } from './decide.ts';
 import { listingDocId } from './store.ts';
 import {
@@ -135,7 +134,7 @@ function buildListing(args: {
     category: classification?.category ?? 'none',
     skills: [],
     market: classification?.market ?? candidate.marketHint,
-    applyMode: 'external-link',
+    applyMode: candidate.applyMode,
     postedAt: candidate.postedAt,
     fetchedAt: existing?.fetchedAt ?? now,
     lastSeenAt: now,
@@ -281,7 +280,8 @@ async function runLeased(adapter: SourceAdapter, profile: SourceProfile, source:
         sourcePatch.lastCompleteCount = pull.ids.size;
       }
       sourcePatch.failures = 0;
-      sourcePatch.nextDueAt = deps.now() + intervalMs;
+      // From the run start, so the cadence does not drift by the run time.
+      sourcePatch.nextDueAt = startedAt + intervalMs;
     }
 
     // 5b. age, on every run

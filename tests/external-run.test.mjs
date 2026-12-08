@@ -209,6 +209,36 @@ test('a half-size complete pull expires nothing and logs external_source_shrink 
   assert.equal(w.source().lastCompleteCount, 10);
 });
 
+test('a lasting shrink deadlocks until --reset-baseline: then one pull sets the baseline and the next expires what left', async () => {
+  const { setSource } = await import('../src/lib/external/review.ts');
+  const w = world({ feed: jobs(10) });
+  await w.run();
+  advance(w);
+  w.feed = jobs(4);
+  await w.run(); advance(w);
+  await w.run(); advance(w);
+  assert.equal(w.source().lastCompleteCount, 10, 'two shrunk pulls leave the baseline and the pull time stale');
+  assert.equal(w.listing('j9').status, 'active');
+  assert.equal((await setSource(w.db, SRC, { kind: 'reset-baseline' }, { actor: 'tester', now: w.t, commit: true })).ok, true);
+  const first = await w.run(); advance(w);
+  assert.equal(first.expired, 0, 'the first pull after the reset only sets the baseline');
+  assert.equal(w.source().lastCompleteCount, 4);
+  assert.equal(w.source().lastCompletePullAt, w.t - HOUR);
+  const second = await w.run();
+  assert.equal(second.expired, 6);
+  assert.equal(w.listing('j9').status, 'expired');
+});
+
+test('nextDueAt counts from the run start, and applyMode comes from the candidate', async () => {
+  const w = world({ feed: jobs(1) });
+  const start = w.t;
+  w.onClassify = () => { w.t += 60_000; };
+  await w.run();
+  assert.ok(w.t > start, 'the run took time');
+  assert.equal(w.source().nextDueAt, start + HOUR, 'the interval counts from the run start');
+  assert.equal(w.listing('j1').applyMode, 'external-link');
+});
+
 test('age: an active listing past its expiresAt expires on every run, even a failed pull', async () => {
   const far = new Date(NOW + 90 * DAY).toISOString();
   const w = world({ feed: [job(1, { expires_at: far })] });

@@ -6,12 +6,12 @@
 // (`actorUid: script:<actor>`, like scripts/headhunters/review.ts) in the same transaction as the change.
 import type { Firestore } from 'firebase-admin/firestore';
 import { EXTERNAL_CLASSIFY_PROMPT_VERSION } from './classify.ts';
-import { REVIEW_APPROVABLE } from './decide.ts';
+import { AUDIT_MODULUS, REVIEW_APPROVABLE, shouldAudit } from './decide.ts';
 import { meetsThresholds, type EvalMetrics } from './eval.ts';
 import { getAdapter } from './registry.ts';
 import {
   EXTERNAL_PROJECTS_COLLECTION, EXTERNAL_REPORTS_COLLECTION, EXTERNAL_SOURCES_COLLECTION, EXTERNAL_SUPPRESSIONS_COLLECTION,
-  getSource, listReports, listSuppressions, listingDocId, loadListings,
+  getSource, listReports, removedShell, listSuppressions, listingDocId, loadListings,
   type PausedReason, type ReportEntry, type ReportStatus, type StoredListing, type StoredSource, type Suppression,
 } from './store.ts';
 import { externalSlug } from './types.ts';
@@ -26,8 +26,8 @@ export const AUDIT_COLLECTION = 'securityAuditEvents';
 export { REVIEW_APPROVABLE };
 /** Reviewed decisions needed before `--auto-publish on` is even considered. */
 export const MIN_REVIEWED_FOR_AUTOPUBLISH = 25;
-/** About 5% of auto-published listings are sampled for the weekly audit. */
-export const AUDIT_MODULUS = 20;
+/** The audit sample rule lives in decide.ts; re-exported for the operator tool and the tests. */
+export { AUDIT_MODULUS, shouldAudit };
 
 const INDEPENDENT_KINDS = ['freelance', 'contract', 'project'];
 const REJECT_FLAGS = ['discriminatory', 'scam', 'adult_or_illegal', 'cv_pool', 'spam'];
@@ -48,17 +48,6 @@ export function parseSlug(slug: string): { sourceId: string; externalId: string;
   const match = /^ext:([a-z0-9-]+):(.+)$/.exec(slug);
   if (!match) return null;
   return { sourceId: match[1]!, externalId: match[2]!, docId: listingDocId(match[1]!, match[2]!) };
-}
-
-/**
- * Whether an auto-published listing joins the weekly audit sample: the first 32 bits of the sha1 part of its document
- * id, modulo 20, equal 0 (about 5%). Deterministic, so a re-run never changes the sample. Takes the full document id
- * (`<sourceId>__<sha1>`) or the bare hash.
- */
-export function shouldAudit(docId: string): boolean {
-  const hash = docId.includes('__') ? docId.slice(docId.lastIndexOf('__') + 2) : docId;
-  if (!/^[0-9a-f]{8,}$/i.test(hash)) return false;
-  return Number.parseInt(hash.slice(0, 8), 16) % AUDIT_MODULUS === 0;
 }
 
 const actorUid = (actor: string) => `script:${actor}`;
@@ -233,12 +222,52 @@ async function removeInTransaction(db: Firestore, tx: Tx, slug: string, parsed: 
   const listing = listingSnap.data() as StoredListing;
   if (listing.status === 'removed') return { slug, ok: false, code: 'ALREADY_REMOVED' };
   if (context.commit) {
-    const { pay: _pay, ...rest } = listing;
-    tx.set(listingRef, { ...rest, title: '', organisation: '', location: '', excerpt: '', sourceUrl: '', status: 'removed', hold: null, endedAt: context.now, endedReason: 'takedown' });
+    tx.set(listingRef, removedShell(listing, context.now));
     tx.set(suppressionRef, { sourceId: parsed.sourceId, reason: 'takedown', at: context.now, by: actorUid(context.actor) });
     tx.create(auditRef(db), audit(context.actor, context.now, auditAction, slug, { sourceId: parsed.sourceId, fromStatus: listing.status, toStatus: 'removed', reason }));
   }
   return { slug, ok: true, applied: context.commit === true, from: listing.status, to: 'removed' };
+}
+
+// ---------------------------------------------------------------------------------------------
+// audit
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Closes the weekly audit sample: `ok` marks a listing the run auto-published as read and fine. `bad` takes it down the
+ * way `remove` does AND turns `trust.autoPublish` off, in one transaction: a wrong answer in the sample means the model
+ * is not trusted until a person looks. Turning auto-publish back on stays behind the eval and 25-reviewed gate.
+ * Only listings marked `pending` can be audited.
+ */
+export async function auditListings(db: Firestore, slugs: readonly string[], options: Context & { result: 'ok' | 'bad' }): Promise<SlugResult[]> {
+  const results: SlugResult[] = [];
+  for (const slug of slugs) {
+    const parsed = parseSlug(slug);
+    if (!parsed) { results.push({ slug, ok: false, code: 'INVALID_SLUG' }); continue; }
+    results.push(await db.runTransaction(async (tx): Promise<SlugResult> => {
+      const listingRef = db.collection(EXTERNAL_PROJECTS_COLLECTION).doc(parsed.docId);
+      const sourceRef = db.collection(EXTERNAL_SOURCES_COLLECTION).doc(parsed.sourceId);
+      const [listingSnap, sourceSnap] = await Promise.all([tx.get(listingRef), tx.get(sourceRef)]);
+      if (!listingSnap.exists) return { slug, ok: false, code: 'NOT_FOUND' };
+      const listing = listingSnap.data() as StoredListing;
+      if (listing.audit !== 'pending') return { slug, ok: false, code: 'NOT_PENDING', detail: String(listing.audit) };
+      if (options.commit) {
+        if (options.result === 'ok') {
+          tx.set(listingRef, { ...listing, audit: 'ok' });
+        } else {
+          tx.set(listingRef, { ...removedShell(listing, options.now), audit: 'bad' });
+          tx.set(db.collection(EXTERNAL_SUPPRESSIONS_COLLECTION).doc(parsed.docId), { sourceId: parsed.sourceId, reason: 'takedown', at: options.now, by: actorUid(options.actor) });
+          if (sourceSnap.exists) {
+            const source = sourceSnap.data() as StoredSource;
+            tx.set(sourceRef, { trust: { reviewed: source.trust?.reviewed ?? 0, autoPublish: false } }, { merge: true });
+          }
+        }
+        tx.create(auditRef(db), audit(options.actor, options.now, 'external.audit', slug, { sourceId: parsed.sourceId, result: options.result, fromStatus: listing.status, ...(options.result === 'bad' ? { autoPublish: 'off' } : {}) }));
+      }
+      return { slug, ok: true, applied: options.commit === true, from: `audit:pending`, to: options.result === 'ok' ? 'audit:ok' : 'removed, auto-publish off' };
+    }));
+  }
+  return results;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -281,7 +310,7 @@ export async function resolveReport(db: Firestore, id: string, options: Context 
 // ---------------------------------------------------------------------------------------------
 
 export type SourceOp =
-  | { kind: 'enable' } | { kind: 'disable' } | { kind: 'pause'; reason: string } | { kind: 'resume' } | { kind: 'autoPublish'; on: boolean };
+  | { kind: 'enable' } | { kind: 'disable' } | { kind: 'pause'; reason: string } | { kind: 'resume' } | { kind: 'autoPublish'; on: boolean } | { kind: 'reset-baseline' };
 
 /**
  * `--enable` creates `externalSources/<id>` when absent (trust 0 / off) and only for a registered adapter. `--resume`
@@ -312,6 +341,17 @@ export async function setSource(db: Firestore, sourceId: string, op: SourceOp, c
           const snapshot = await tx.get(ref);
           const { pausedReason: _cleared, ...rest } = snapshot.data() as StoredSource;
           tx.set(ref, { ...rest, failures: 0 });
+        });
+      };
+    } else if (op.kind === 'reset-baseline') {
+      // After a real, lasting shrink of the feed: the next complete pull sets the new size and expires nothing; the one
+      // after that expires what left. Without it every later run is "suspicious" again and the reader hides the source.
+      change = 'baseline cleared (next complete pull sets it)';
+      write = async () => {
+        await db.runTransaction(async (tx) => {
+          const snapshot = await tx.get(ref);
+          const { lastCompleteCount: _cleared, ...rest } = snapshot.data() as StoredSource;
+          tx.set(ref, rest);
         });
       };
     } else if (op.on) {

@@ -10,6 +10,20 @@ export const REJECT_FLAGS: readonly string[] = ['discriminatory', 'scam', 'adult
 export const REVIEW_FLAGS: readonly string[] = ['personal_data', 'other_concern'];
 const INDEPENDENT_KINDS: readonly string[] = ['freelance', 'contract', 'project'];
 
+/** About 5% of auto-published listings are sampled for the weekly audit. */
+export const AUDIT_MODULUS = 20;
+
+/**
+ * Whether an auto-published listing joins the weekly audit sample: the first 32 bits of the sha1 part of its document
+ * id, modulo 20, equal 0 (about 5%). Deterministic, so a re-run never changes the sample. Takes the full document id
+ * (`<sourceId>__<sha1>`) or the bare hash. Lives with the table because the run depends on it, not on the operator tool.
+ */
+export function shouldAudit(docId: string): boolean {
+  const hash = docId.includes('__') ? docId.slice(docId.lastIndexOf('__') + 2) : docId;
+  if (!/^[0-9a-f]{8,}$/i.test(hash)) return false;
+  return Number.parseInt(hash.slice(0, 8), 16) % AUDIT_MODULUS === 0;
+}
+
 export const HOLD_REASONS = [
   'unclassified', 'classification-failed', 'kind-mismatch', 'out-of-scope', 'market-not-israel',
   'anonymous-recipient', 'flagged', 'low-confidence', 'review-required',

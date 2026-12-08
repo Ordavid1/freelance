@@ -1,6 +1,6 @@
 {
  "about": "Synthetic gold set for the external listings classifier. Every listing is invented; labels follow plan 6.6.",
- "promptVersion": "external-classify-v1",
+ "promptVersion": "external-classify-v2",
  "items": [
   {
    "id": "gold-01",

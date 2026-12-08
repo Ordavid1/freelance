@@ -5,19 +5,21 @@
 //   node --experimental-transform-types scripts/external/review.ts approve <slug...> --project <id> [--commit --actor <name>]
 //   node --experimental-transform-types scripts/external/review.ts reject <slug...> | restore <slug> | remove <slug> --reason "..."
 //   node --experimental-transform-types scripts/external/review.ts reports | resolve-report <id> --action remove|dismiss | stats
-//   node --experimental-transform-types scripts/external/review.ts source <id> --enable|--disable|--pause <reason>|--resume|--auto-publish on|off
+//   node --experimental-transform-types scripts/external/review.ts audit <slug...> --result ok|bad
+//   node --experimental-transform-types scripts/external/review.ts source <id> --enable|--disable|--pause <reason>|--resume|--reset-baseline|--auto-publish on|off
 //
 // Dry run by default: decisions are checked and described; only `--commit --actor <name>` writes. `list` prints to the
 // terminal only and has no option to write a file: listing text must never land in a repository path.
 import { getAdapter } from '../../src/lib/external/registry.ts';
-import { approve, listForReview, listReportsForReview, reject, remove, resolveReport, restore, setSource, stats, type SlugResult, type SourceOp } from '../../src/lib/external/review.ts';
+import { approve, auditListings, listForReview, listReportsForReview, reject, remove, resolveReport, restore, setSource, stats, type SlugResult, type SourceOp } from '../../src/lib/external/review.ts';
 import { fail, openFirestore, parseCli } from '../headhunters/cli.ts';
 
 const USAGE = [
   'usage: review.ts <subcommand> --project <gcp-project-id> [--source <id>] [--commit --actor <name>]',
   '  list [--status held|active] [--reason <code>] [--audit]   approve <slug...>   reject <slug...>   restore <slug>',
   '  remove <slug> --reason "..."   reports   resolve-report <id> --action remove|dismiss   stats',
-  '  source <id> --enable | --disable | --pause <reason> | --resume | --auto-publish on|off',
+  '  audit <slug...> --result ok|bad   (bad removes the listing and turns auto-publish off)',
+  '  source <id> --enable | --disable | --pause <reason> | --resume | --reset-baseline | --auto-publish on|off',
 ].join('\n');
 function usageFail(message: string): never { return fail(`${message}\n${USAGE}`); }
 
@@ -27,7 +29,7 @@ function parseArguments(argv: string[]) {
   if (!command || command.startsWith('--')) return usageFail('A subcommand is required.');
   const positionals: string[] = [];
   const optionArgs: string[] = [];
-  const valueOptions = ['project', 'source', 'actor', 'status', 'reason', 'action', 'pause', 'auto-publish'];
+  const valueOptions = ['project', 'source', 'actor', 'status', 'reason', 'action', 'pause', 'auto-publish', 'result'];
   for (let index = 0; index < rest.length; index++) {
     const argument = rest[index]!;
     if (argument.startsWith('--')) {
@@ -35,7 +37,7 @@ function parseArguments(argv: string[]) {
       if (valueOptions.includes(argument.slice(2)) && rest[index + 1] !== undefined) optionArgs.push(rest[++index]!);
     } else positionals.push(argument);
   }
-  const parsed = parseCli(optionArgs, valueOptions, ['commit', 'audit', 'enable', 'disable', 'resume']);
+  const parsed = parseCli(optionArgs, valueOptions, ['commit', 'audit', 'enable', 'disable', 'resume', 'reset-baseline']);
   if (!parsed.ok) return usageFail(parsed.error);
   return { command, positionals, options: parsed.options };
 }
@@ -47,13 +49,14 @@ const describe = (result: SlugResult) => result.ok
 async function main() {
   const { command, positionals, options } = parseArguments(process.argv.slice(2));
   const { values } = options;
-  const commands = ['list', 'approve', 'reject', 'restore', 'remove', 'reports', 'resolve-report', 'source', 'stats'];
+  const commands = ['list', 'approve', 'reject', 'audit', 'restore', 'remove', 'reports', 'resolve-report', 'source', 'stats'];
   if (!commands.includes(command)) usageFail(`Unknown subcommand: ${command}`);
 
   // Argument shape, before any Firestore access.
-  if (['approve', 'reject'].includes(command) && positionals.length === 0) usageFail(`${command} needs at least one slug.`);
+  if (['approve', 'reject', 'audit'].includes(command) && positionals.length === 0) usageFail(`${command} needs at least one slug.`);
   if (['restore', 'remove'].includes(command) && positionals.length !== 1) usageFail(`${command} needs exactly one slug.`);
   if (command === 'remove' && !values.get('reason')) usageFail('remove needs --reason "...".');
+  if (command === 'audit' && !['ok', 'bad'].includes(values.get('result') ?? '')) usageFail('audit needs --result ok|bad.');
   if (command === 'resolve-report') {
     if (positionals.length !== 1) usageFail('resolve-report needs one report id.');
     if (!['remove', 'dismiss'].includes(values.get('action') ?? '')) usageFail('resolve-report needs --action remove|dismiss.');
@@ -71,13 +74,14 @@ async function main() {
     if (options.flags.has('enable')) ops.push({ kind: 'enable' });
     if (options.flags.has('disable')) ops.push({ kind: 'disable' });
     if (options.flags.has('resume')) ops.push({ kind: 'resume' });
+    if (options.flags.has('reset-baseline')) ops.push({ kind: 'reset-baseline' });
     if (values.has('pause')) ops.push({ kind: 'pause', reason: values.get('pause')! });
     if (values.has('auto-publish')) {
       const value = values.get('auto-publish');
       if (value !== 'on' && value !== 'off') usageFail('--auto-publish takes on or off.');
       ops.push({ kind: 'autoPublish', on: value === 'on' });
     }
-    if (ops.length !== 1) usageFail('source needs exactly one of --enable, --disable, --pause <reason>, --resume, --auto-publish on|off.');
+    if (ops.length !== 1) usageFail('source needs exactly one of --enable, --disable, --pause <reason>, --resume, --reset-baseline, --auto-publish on|off.');
     sourceOp = ops[0];
   }
   if (!getAdapter(sourceId)) usageFail(`Unknown source: ${sourceId}`);
@@ -101,6 +105,11 @@ async function main() {
   } else if (command === 'approve' || command === 'reject') {
     console.log(`Mode: ${mode}`);
     const results = await (command === 'approve' ? approve : reject)(db, positionals, context);
+    results.forEach((result) => console.log(describe(result)));
+    if (results.some((result) => !result.ok)) process.exitCode = 1;
+  } else if (command === 'audit') {
+    console.log(`Mode: ${mode}`);
+    const results = await auditListings(db, positionals, { ...context, result: values.get('result') as 'ok' | 'bad' });
     results.forEach((result) => console.log(describe(result)));
     if (results.some((result) => !result.ok)) process.exitCode = 1;
   } else if (command === 'restore') {
