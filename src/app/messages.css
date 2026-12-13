@@ -47,6 +47,12 @@
   margin-bottom: 12px;
 }
 
+/* Collapsed it is one line; opened it takes the room it needs instead of scrolling inside a capped box. */
+.messages-page .mail-notifications:has(.mail-collapse[data-open="true"]) {
+  max-height: none;
+  overflow: visible;
+}
+
 .studio-inbox.has-active-thread {
   display: flex;
   flex: 1 1 auto;

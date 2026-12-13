@@ -23,6 +23,7 @@ export function MailNotifications() {
   const [tag, setTag] = useState('');
   const tagInput = useRef<HTMLInputElement>(null);
   const [status, setStatus] = useState('');
+  const [expanded, setExpanded] = useState(false);
   useEffect(() => {
     let active = true;
     setEligible(false); setLoading(true); setStatus(''); setTag(''); setLoadError('');
@@ -64,10 +65,14 @@ export function MailNotifications() {
   if (!eligible || mode === 'publisher') return null;
   return <form className="mail-notifications" onSubmit={save} aria-labelledby="mail-notifications-title">
     <div className="mail-notifications-heading">
-      <span className="mail-notifications-icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m4 7 8 6 8-6"/></svg></span>
-      <div><h2 id="mail-notifications-title">עדכוני פרויקטים במייל</h2></div>
+      <h2 id="mail-notifications-title"><button type="button" className="mail-toggle" aria-expanded={expanded} aria-controls="mail-notifications-body" onClick={() => setExpanded(open => !open)}>
+        <span className="mail-notifications-icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m4 7 8 6 8-6"/></svg></span>
+        <span className="mail-toggle-title">עדכוני פרויקטים במייל</span>
+        <span className="mail-toggle-chevron" aria-hidden="true"/>
+      </button></h2>
       <label className="mail-switch"><input type="checkbox" disabled={busy || (!available && !preferences.enabled)} checked={preferences.enabled} onChange={event => update({ enabled: event.target.checked })}/><span aria-hidden="true"/><span className="mail-switch-label">{preferences.enabled ? 'פעיל' : 'כבוי'}</span><span className="sr-only">התראות על פרויקטים במייל</span></label>
     </div>
+    <div id="mail-notifications-body" className="mail-collapse" data-open={expanded}><div className="mail-collapse-inner">
     <fieldset className="mail-settings" disabled={!preferences.enabled || busy}>
       <legend>העדפות עדכון</legend>
       <div className="mail-compact-fields">
@@ -85,5 +90,6 @@ export function MailNotifications() {
     </fieldset>
     <div className="mail-footer"><p>{available ? 'למייל המאומת בחשבון · סיכום יומי מ־08:00 UTC' : 'שליחת עדכונים אינה זמינה כרגע.'}</p><button type="submit" className="button button-dark" disabled={busy}> {busy ? 'שומרים…' : 'שמירת העדפות'}</button></div>
     {status && <p className="mail-save-status" role="status">{status}</p>}
+    </div></div>
   </form>;
 }
