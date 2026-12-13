@@ -268,8 +268,7 @@
   :root .trial-status h2,
   :root .discovery-header>span,
   :root .discovery-lead,
-  :root .legal-toc h2,
-  :root .hello-avatar span {
+  :root .legal-toc h2 {
     font-size: clamp(20px, calc(15.5px + 0.3125vw), 24px);
   }
   :root .quick-stats strong,
@@ -292,8 +291,7 @@
   :root .studio-search>span:first-child {
     font-size: clamp(24px, calc(18.6px + 0.375vw), 28.8px);
   }
-  :root .discovery-content h2,
-  :root .hello-avatar {
+  :root .discovery-content h2 {
     font-size: clamp(25px, calc(19.375px + 0.3906vw), 30px);
   }
   :root .panel-view h1 {

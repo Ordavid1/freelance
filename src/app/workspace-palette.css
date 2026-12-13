@@ -148,7 +148,7 @@
   --lift-shadow:
     0 1px 2px rgba(21, 23, 25, 0.04),
     0 8px 18px -6px rgba(21, 23, 25, 0.06),
-    0 28px 56px -18px rgba(21, 23, 25, 0.12);
+    0 16px 32px -14px rgba(21, 23, 25, 0.12);
   --lift-radius: 24px;
   --lift-gutter: 56px;
   --lift-pad: 28px;
@@ -165,8 +165,4 @@
     padding: var(--lift-pad);
     margin-top: 4px;
   }
-}
-
-@media (min-width: 761px) and (prefers-reduced-motion: no-preference) {
-  .personal { transition: box-shadow 0.3s ease; }
 }
