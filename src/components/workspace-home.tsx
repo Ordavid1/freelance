@@ -27,6 +27,7 @@ import { ShareProjectButton } from './share-project-button';
 import { projectCardId, sharedProjectSlug } from '@/lib/projects/share-link';
 import { ChangelogButton } from './changelog';
 import { McpEntryLink } from './mcp-entry-link';
+import ExternalOpportunities from './external-opportunities';
 import { ViewerProvider, useViewer } from '@/components/viewer-context';
 // Heavy views load only when they are opened.
 const ProjectComposer = dynamic(() => import('@/components/actions').then((module) => module.ProjectComposer));
@@ -135,5 +136,5 @@ function WorkspaceHomeContent({children, initialView = 'הבית שלי', initia
      {viewingOwn && (projectStatusValue !== 'closed' || isOpen) && <ProjectProposals projectSlug={project.slug} initialStatus={projectStatusValue}/>}
      {isOpen && <div className="project-expanded"><div className="expanded-facts"><div><h3>על הלקוח/ה</h3><p>{project.client}{showsAiBadge(project) && <span className="ai-agent-badge">{AI_AGENT_BADGE}</span>}</p><small>{project.sample ? SAMPLE_CLIENT_HISTORY : project.clientHistory}</small>{project.sample && project.ownerPersona && <small>{project.ownerPersona}</small>}</div><div><h3>כישורים רלוונטיים</h3><div className="studio-tags">{projectSkills(project).map((skill) => <span key={skill}>{skill}</span>)}</div></div></div>{!viewingOwn && projectStatusValue === 'open' && <div className="project-needs"><h3>{PROJECT_NEEDS_HEADING}</h3><p>{projectNeedsText(requiresQuote(employmentTypeOf(project)))}</p></div>}{!viewingOwn && (projectStatusValue === 'closed' ? <p className="closed-project-note">הפרויקט נסגר ולא מקבל הצעות חדשות.</p> : <BidForm project={project.slug} sample={project.sample} employmentType={employmentTypeOf(project)} onSent={() => setSent((old) => old.includes(project.slug) ? old : [...old, project.slug])}/>)}</div>}
    </article>;
- })}<p className="feed-end">מצאת משהו מסקרן? כל הפרטים נפתחים כאן, בלי לאבד את המקום.</p></div><div className="workspace-public-content">{children}</div><div className="workspace-changelog-row"><ChangelogButton/>{mcpEntry&&<McpEntryLink/>}</div></main></div>
+ })}<p className="feed-end">מצאת משהו מסקרן? כל הפרטים נפתחים כאן, בלי לאבד את המקום.</p>{signedIn&&!viewingOwn&&<ExternalOpportunities/>}</div><div className="workspace-public-content">{children}</div><div className="workspace-changelog-row"><ChangelogButton/>{mcpEntry&&<McpEntryLink/>}</div></main></div>
 }

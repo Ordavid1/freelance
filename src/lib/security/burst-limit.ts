@@ -22,6 +22,8 @@ export const burstLimits = {
   'oauth.request': [{ windowMs: MINUTE, max: 60 }, { windowMs: 10 * MINUTE, max: 300 }],
   // The ideas list of the support chat: one cached read each time the chat opens a suggestion screen.
   'feedback.ideas': [{ windowMs: MINUTE, max: 30 }, { windowMs: 10 * MINUTE, max: 120 }],
+  // The external opportunities list: one cached read per workspace load.
+  'external.list': [{ windowMs: MINUTE, max: 30 }, { windowMs: 10 * MINUTE, max: 120 }],
 } as const;
 export type BurstAction = keyof typeof burstLimits;
 

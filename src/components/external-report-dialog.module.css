@@ -1,0 +1,30 @@
+.backdrop { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; padding: 16px; background: #15171966; }
+.dialog { display: flex; flex-direction: column; width: min(480px, 100%); max-height: 100%; overflow: auto; padding: 20px 20px 16px; border: 1px solid #dfe5d1; border-radius: 16px; background: #fff; color: #151719; font-family: var(--font-hebrew); }
+.head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.title { margin: 0; font-size: 18px; font-weight: 500; line-height: 1.4; outline: 0; }
+.close { flex: 0 0 auto; min-height: 36px; padding: 0 12px; border: 1px solid #dfe5d1; border-radius: 10px; background: #fff; color: #151719; font: 500 12px/1 var(--font-hebrew); cursor: pointer; }
+.close:hover { background: #f0f2e9; }
+.fieldset { margin: 0 0 14px; padding: 0; border: 0; }
+.legend { padding: 0; margin-bottom: 6px; color: #4d553f; font-size: 12px; font-weight: 500; }
+.radio { display: flex; align-items: center; gap: 9px; min-height: 36px; font-size: 13px; cursor: pointer; }
+.radio input { width: 17px; height: 17px; margin: 0; accent-color: #151719; }
+.field { display: block; margin-bottom: 14px; }
+.label { display: block; margin-bottom: 6px; color: #4d553f; font-size: 12px; font-weight: 500; }
+.help { display: block; margin-bottom: 6px; color: #6f765f; font-size: 11px; line-height: 1.7; }
+.field textarea, .field input { display: block; width: 100%; min-width: 0; padding: 10px 12px; border: 1px solid #dfe5d1; border-radius: 12px; background: #fff; color: #151719; font: 13px/1.7 var(--font-hebrew); }
+.field textarea { min-height: 104px; resize: vertical; }
+.field input { height: 40px; padding-block: 6px; }
+.field textarea:focus-visible, .field input:focus-visible, .radio input:focus-visible, .close:focus-visible, .send:focus-visible { outline: 2px solid #4d553f; outline-offset: 2px; }
+.count { display: block; margin-top: 4px; color: #6f765f; font-size: 11px; text-align: end; }
+.retention { margin: 0 0 14px; padding: 10px 12px; border: 1px solid #e4e9d4; border-radius: 10px; background: #f7f9ee; color: #556040; font-size: 11px; line-height: 1.8; }
+.status { min-height: 0; margin: 0 0 10px; font-size: 12px; line-height: 1.8; }
+.status:empty { display: none; }
+.error { padding: 9px 11px; border: 1px solid #e3d9c8; border-radius: 8px; background: #faf6ee; color: #5c4a22; }
+.confirmation { padding: 16px 8px; text-align: center; font-size: 15px; }
+.send { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 44px; padding: 0 18px; border: 1px solid #151719; border-radius: 12px; background: #151719; color: #fff; font: 600 14px/1 var(--font-hebrew); cursor: pointer; }
+.send:disabled { opacity: .5; cursor: not-allowed; }
+/* Visually hidden but still in the DOM for form-filling bots; out of the tab order and the accessibility tree. */
+.honeypot { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); opacity: 0; pointer-events: none; }
+@media (max-width: 760px) {
+  .field textarea, .field input { font-size: 16px; }
+}

@@ -112,9 +112,10 @@ test('dark guard 3: the ingest route answers 503 EXTERNAL_INGEST_NOT_CONFIGURED 
 // ---------------------------------------------------------------- guard 4: isolation
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-// Allowed importers, as paths under src/ (a trailing slash is a folder). Slice 3 adds its page here and nowhere else.
+// Allowed importers, as paths under src/ (a trailing slash is a folder). Slice 3 adds the section, the card, the dialog and the copy
+// module here (they import only types and the pure section and report helpers) and nowhere else; the READER has its own, narrower rule below.
 const ALLOWED_AREAS = ['lib/external/', 'lib/db/external-projects.ts', 'app/api/external/', 'app/api/maintenance/external-listings/'];
-const ALLOW_LIST = [];
+const ALLOW_LIST = ['components/external-opportunities.tsx', 'components/external-project-card.tsx', 'components/external-report-dialog.tsx', 'components/external-opportunities-copy.ts'];
 
 const SPECIFIER = /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|^\s*import\s+)(['"`])([^'"`\n]+)\1/gm;
 
@@ -155,8 +156,15 @@ test('dark guard 4 (isolation): nothing outside the external areas and the allow
   assert.deepEqual(importersOfExternal(files, { only: (file) => !isAllowedImporter(file) }), []);
 });
 
-test('dark guard 4 (isolation): the allow-list is empty today; slice 3 adds its page there', () => {
-  assert.deepEqual(ALLOW_LIST, []);
+test('dark guard 4 (isolation): the allow-list is exactly the four slice 3 UI files; workspace-home imports only the section', () => {
+  assert.deepEqual([...ALLOW_LIST].sort(), ['components/external-opportunities-copy.ts', 'components/external-opportunities.tsx', 'components/external-project-card.tsx', 'components/external-report-dialog.tsx']);
+  const home = readFileSync(path.join(ROOT, 'src/components/workspace-home.tsx'), 'utf8');
+  assert.deepEqual([...home.matchAll(/from '([^']*external[^']*)'/g)].map((m) => m[1]), ['./external-opportunities']);
+});
+
+test('dark guard 4 (isolation): the reader is imported by the report-free list route only', () => {
+  const importers = readSrc().filter(({ path: file, content }) => file !== 'lib/db/external-projects.ts' && [...content.matchAll(SPECIFIER)].some((m) => /(^|\/)db\/external-projects$/.test(m[2]) || /^lib\/db\/external-projects/.test(resolveSpecifier(m[2], file) ?? ''))).map((f) => f.path);
+  assert.deepEqual(importers, ['app/api/external/projects/route.ts']);
 });
 
 test('dark guard 4 (isolation): the safe fetch core and everything in src/lib/security stay free of src/lib/external', () => {
