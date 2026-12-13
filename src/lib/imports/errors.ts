@@ -28,11 +28,14 @@ export class ImportError extends Error {
   readonly code: XPlaceImportErrorCode;
   /** Set for RATE_LIMITED so the response can carry Retry-After. */
   readonly retryAfterSeconds?: number;
-  constructor(code: XPlaceImportErrorCode, retryAfterSeconds?: number) {
+  /** The upstream HTTP status when the error came from one (a source's 403 or 410 is a refusal, see src/lib/external/run.ts). */
+  readonly status?: number;
+  constructor(code: XPlaceImportErrorCode, retryAfterSeconds?: number, status?: number) {
     super(code);
     this.name = 'ImportError';
     this.code = code;
     this.retryAfterSeconds = retryAfterSeconds;
+    this.status = status;
   }
 }
 

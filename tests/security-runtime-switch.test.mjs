@@ -113,3 +113,20 @@ test('nothing in the module can turn a switch back on', () => {
   const mod = setup().mod;
   assert.deepEqual(Object.keys(mod).sort(), ['BUDGET_STOPPED_FEATURES', 'disableFeature', 'featureEnabled', 'resetRuntimeSwitchCache']);
 });
+
+test("'externalListings' is opt-in with no variable: only a document with enabled: true turns it on", async () => {
+  const warn = console.warn; console.warn = () => {};
+  try {
+    for (const seed of [{}, { runtimeSwitches: { externalListings: {} } }, { runtimeSwitches: { externalListings: { enabled: 'true' } } }, { runtimeSwitches: { externalListings: { enabled: false } } }]) {
+      assert.equal(await setup({ seed }).mod.featureEnabled('externalListings'), false, JSON.stringify(seed));
+    }
+    assert.equal(await setup({ readFails: true }).mod.featureEnabled('externalListings'), false, 'an unreadable document means off');
+  } finally { console.warn = warn; }
+  assert.equal(await setup({ seed: { runtimeSwitches: { externalListings: { enabled: true } } } }).mod.featureEnabled('externalListings'), true);
+  assert.equal(await setup({ env: { AI_GENERATION_ENABLED: 'false', MCP_ENABLED: 'false' }, seed: { runtimeSwitches: { externalListings: { enabled: true } } } }).mod.featureEnabled('externalListings'), true, 'no environment variable stops it');
+});
+
+test("the budget guard does not stop 'externalListings' (its only cost is the model call, which stops with 'ai')", () => {
+  const { BUDGET_STOPPED_FEATURES } = setup().mod;
+  assert.deepEqual([...BUDGET_STOPPED_FEATURES], ['ai', 'mcp']);
+});

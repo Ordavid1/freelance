@@ -163,6 +163,9 @@ export const operations = {
   // and its per-account limit. No bot check and no site budget: neither costs anything and a vote only reorders items of one size.
   'feedback.ideas': { auth: { kind: 'optionalUser' }, account: 'any', burstLimit: 'feedback.ideas', errors: SUPPORT },
   'feedback.vote': { auth: { kind: 'user' }, account: 'active', limit: 'feedback.vote', errors: { ...SUPPORT, ...signIn('יש להתחבר כדי לתמוך ברעיון.') } },
+  // Takedown and correction reports about external listings (docs/external-listings): guests may report, and it works with the section switched off.
+  'externalProject.report': { auth: { kind: 'optionalUser' }, account: 'any', limit: 'external.report', anonymousLimit: 'external.report', humanCheck: 'external_report', errors: SUPPORT },
+  'external.ingest': scheduler('EXTERNAL_INGEST_SCHEDULER_EMAIL', '/api/maintenance/external-listings', { notConfigured: { error: 'EXTERNAL_INGEST_NOT_CONFIGURED' } }),
   'support.webhook': { auth: { kind: 'public', reason: 'Resend inbound-email webhook: authorised by the Svix signature over the raw body, verified in the handler.' } },
   'support.slack.events': { auth: { kind: 'public', reason: 'Slack Events API webhook: authorised by the Slack request signature over the raw body, verified in the handler.' } },
   'support.slack.interactions': { auth: { kind: 'public', reason: 'Slack interactivity webhook: authorised by the Slack request signature over the raw body, verified in the handler.' } },

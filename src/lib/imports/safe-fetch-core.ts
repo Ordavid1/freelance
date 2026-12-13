@@ -116,8 +116,8 @@ export async function safeFetchCore(url: string, options: SafeFetchCoreOptions, 
         current = allowedUrl(location, current.href);
         continue;
       }
-      if (response.status === 404 || response.status === 410) { await discard(response); throw new ImportError('NOT_FOUND'); }
-      if (response.status !== 200) { await discard(response); throw new ImportError('UPSTREAM_UNAVAILABLE'); }
+      if (response.status === 404 || response.status === 410) { await discard(response); throw new ImportError('NOT_FOUND', undefined, response.status); }
+      if (response.status !== 200) { await discard(response); throw new ImportError('UPSTREAM_UNAVAILABLE', undefined, response.status); }
       const contentType = (response.headers.get('content-type') ?? '').toLowerCase();
       if (!accepted.some((type) => contentType.includes(type))) {
         await discard(response);

@@ -158,3 +158,11 @@ test('profile.update and support.message have per-account budgets', async () => 
   assert.equal(results.filter(result => result === null).length, 20);
   assert.equal(results.at(-1).status, 429);
 });
+
+test("the 'external.classify' budget is 60 an hour and 200 a day, tunable by environment", () => {
+  const { load } = fixture();
+  const policies = load().globalBudgetPolicies('external.classify');
+  assert.deepEqual(Array.from(policies, policy => policy.max), [60, 200]);
+  assert.equal(load({ GLOBAL_BUDGET_EXTERNAL_CLASSIFY_HOURLY: '7' }).globalBudgetPolicies('external.classify')[0].max, 7);
+  assert.deepEqual({ ...load().globalBudgets['external.classify'] }, { hourly: 60, daily: 200 });
+});

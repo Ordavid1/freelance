@@ -340,7 +340,7 @@ test('a pull that stops early (fewer ids than total) is incomplete, and expires 
   const pull = await fetchFullPull(single([job({ id: 'a' }), job({ id: 'b' })], { total: 50 }));
   assert.equal(pull.complete, false);
   assert.match(pull.incompleteReason, /^ids-mismatch/);
-  const plan = planExpiry({ previousCompleteIds: new Set(['a', 'b', 'c', 'd']), pull });
+  const plan = planExpiry({ storedIds: ['a', 'b', 'c', 'd'], lastCompleteCount: 4, pull });
   assert.deepEqual(plan, { expireIds: [], reason: 'incomplete-pull' });
 });
 
@@ -420,35 +420,35 @@ const ids = (...x) => new Set(x);
 const pullOf = (complete, set) => ({ complete, ids: set });
 
 test('planExpiry: a complete pull missing one id expires it', () => {
-  const plan = planExpiry({ previousCompleteIds: ids('a', 'b', 'c', 'd'), pull: pullOf(true, ids('a', 'b', 'c')) });
+  const plan = planExpiry({ storedIds: ids('a', 'b', 'c', 'd'), lastCompleteCount: 4, pull: pullOf(true, ids('a', 'b', 'c')) });
   assert.deepEqual(plan, { expireIds: ['d'], reason: 'ok' });
 });
 
 test('planExpiry: nothing missing, nothing expired; new ids are not touched', () => {
-  assert.deepEqual(planExpiry({ previousCompleteIds: ids('a', 'b'), pull: pullOf(true, ids('a', 'b', 'z')) }), { expireIds: [], reason: 'ok' });
+  assert.deepEqual(planExpiry({ storedIds: ids('a', 'b'), lastCompleteCount: 2, pull: pullOf(true, ids('a', 'b', 'z')) }), { expireIds: [], reason: 'ok' });
 });
 
-test('planExpiry: no previous pull expires nothing', () => {
-  assert.deepEqual(planExpiry({ previousCompleteIds: null, pull: pullOf(true, ids('a')) }), { expireIds: [], reason: 'no-previous-pull' });
+test('planExpiry: no previous complete pull expires nothing', () => {
+  assert.deepEqual(planExpiry({ storedIds: ids('a', 'b'), lastCompleteCount: null, pull: pullOf(true, ids('a')) }), { expireIds: [], reason: 'no-previous-pull' });
 });
 
 test('planExpiry: an incomplete pull expires nothing, whatever it lacks', () => {
-  assert.deepEqual(planExpiry({ previousCompleteIds: ids('a', 'b'), pull: pullOf(false, ids('a')) }), { expireIds: [], reason: 'incomplete-pull' });
+  assert.deepEqual(planExpiry({ storedIds: ids('a', 'b'), lastCompleteCount: 2, pull: pullOf(false, ids('a')) }), { expireIds: [], reason: 'incomplete-pull' });
 });
 
 test('planExpiry: under half of the previous ids expires nothing and reports an error', () => {
   const prev = new Set(Array.from({ length: 10 }, (_, i) => `i${i}`));
-  const plan = planExpiry({ previousCompleteIds: prev, pull: pullOf(true, new Set(['i0', 'i1', 'i2', 'i3'])) });
+  const plan = planExpiry({ storedIds: prev, lastCompleteCount: prev.size, pull: pullOf(true, new Set(['i0', 'i1', 'i2', 'i3'])) });
   assert.deepEqual(plan.expireIds, []);
   assert.equal(plan.reason, 'suspicious-shrink');
   assert.match(plan.error, /^ERROR /);
-  const atHalf = planExpiry({ previousCompleteIds: prev, pull: pullOf(true, new Set(['i0', 'i1', 'i2', 'i3', 'i4'])) });
+  const atHalf = planExpiry({ storedIds: prev, lastCompleteCount: prev.size, pull: pullOf(true, new Set(['i0', 'i1', 'i2', 'i3', 'i4'])) });
   assert.equal(atHalf.reason, 'ok');
   assert.equal(atHalf.expireIds.length, 5);
 });
 
 test('planExpiry: an empty complete pull after a populated one is suspicious', () => {
-  const plan = planExpiry({ previousCompleteIds: ids('a', 'b'), pull: pullOf(true, ids()) });
+  const plan = planExpiry({ storedIds: ids('a', 'b'), lastCompleteCount: 2, pull: pullOf(true, ids()) });
   assert.equal(plan.reason, 'suspicious-shrink');
   assert.deepEqual(plan.expireIds, []);
 });
@@ -456,7 +456,7 @@ test('planExpiry: an empty complete pull after a populated one is suspicious', (
 test('planExpiry works on real pull results', async () => {
   const prev = await fetchFullPull(single([job({ id: 'a' }), job({ id: 'b' }), job({ id: 'c' })]));
   const next = await fetchFullPull(single([job({ id: 'a' }), job({ id: 'c' })]));
-  assert.deepEqual(planExpiry({ previousCompleteIds: prev.ids, pull: next }), { expireIds: ['b'], reason: 'ok' });
+  assert.deepEqual(planExpiry({ storedIds: prev.ids, lastCompleteCount: prev.ids.size, pull: next }), { expireIds: ['b'], reason: 'ok' });
 });
 
 // ------------------------------------------------------------ adapter contract

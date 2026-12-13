@@ -249,28 +249,9 @@ export async function fetchFullPull(deps: PullDeps): Promise<FullPull> {
 
 // ---------------------------------------------------------------- expiry
 
-export type ExpiryPlan = {
-  expireIds: string[];
-  reason: 'ok' | 'incomplete-pull' | 'no-previous-pull' | 'suspicious-shrink';
-  error?: string;
-};
-
-/** Expires what the previous complete pull had and this complete pull lacks; never on a partial or implausibly small pull. */
-export function planExpiry(args: { previousCompleteIds: ReadonlySet<string> | null; pull: Pick<FullPull, 'complete' | 'ids'> }): ExpiryPlan {
-  const { previousCompleteIds: previous, pull } = args;
-  if (!pull.complete) return { expireIds: [], reason: 'incomplete-pull' };
-  if (previous === null) return { expireIds: [], reason: 'no-previous-pull' };
-  if (pull.ids.size < previous.size / 2) {
-    return {
-      expireIds: [],
-      reason: 'suspicious-shrink',
-      error: `ERROR drushimavodot: complete pull returned ${pull.ids.size} ids against ${previous.size} in the previous complete pull; nothing expired`,
-    };
-  }
-  const expireIds: string[] = [];
-  for (const id of previous) if (!pull.ids.has(id)) expireIds.push(id);
-  return { expireIds, reason: 'ok' };
-}
+// The plan is source-agnostic and lives in ../expiry.ts; re-exported for callers that import it from here.
+export { planExpiry } from '../expiry.ts';
+export type { ExpiryPlan } from '../expiry.ts';
 
 // ---------------------------------------------------------------- adapter (one page per call)
 

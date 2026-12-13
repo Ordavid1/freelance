@@ -38,6 +38,8 @@ export const actionLimits = {
   'feedback.submit': [{ windowMs: 10 * MINUTE, max: 3 }, { windowMs: DAY, max: 10 }],
   // Thumbs-up on the ideas screen: a toggle, so a person may change their mind, but never in bulk.
   'feedback.vote': [{ windowMs: 10 * MINUTE, max: 30 }, { windowMs: DAY, max: 200 }],
+  // Takedown and correction reports on external listings: rare by nature, and a flood of them can pause a source.
+  'external.report': [{ windowMs: 10 * MINUTE, max: 5 }, { windowMs: DAY, max: 20 }],
 } as const;
 
 // Anonymous callers have no account, so their budget is per client address (see client-ip.ts: IPv4, or
@@ -47,6 +49,7 @@ export const anonymousLimits = {
   'support.message': [{ windowMs: 10 * MINUTE, max: 10 }, { windowMs: DAY, max: 60 }],
   // Guests have no account behind them, so they get less than signed-in accounts.
   'feedback.submit': [{ windowMs: 10 * MINUTE, max: 2 }, { windowMs: DAY, max: 5 }],
+  'external.report': [{ windowMs: 10 * MINUTE, max: 3 }, { windowMs: DAY, max: 10 }],
   'notifications.unsubscribe': [{ windowMs: 10 * MINUTE, max: 20 }, { windowMs: DAY, max: 100 }],
   // MCP authorization server (src/lib/oauth). AI platforms register and connect from shared egress addresses, so these are generous.
   'oauth.register': [{ windowMs: 10 * MINUTE, max: 60 }, { windowMs: DAY, max: 600 }],
@@ -56,13 +59,15 @@ export const anonymousLimits = {
 const HOUR = 60 * MINUTE;
 // Site-wide ceilings per cost feature, independent of who calls. They bound spend when many accounts or
 // addresses act together. Override with GLOBAL_BUDGET_<FEATURE>_HOURLY / _DAILY (feature in upper snake
-// case: AI_PROFILE, AI_PROJECT_BRIEF, AI_SUPPORT_TRIAGE, AI_FEEDBACK_TRIAGE, IMPORT_XPLACE).
+// case: AI_PROFILE, AI_PROJECT_BRIEF, AI_SUPPORT_TRIAGE, AI_FEEDBACK_TRIAGE, IMPORT_XPLACE, EXTERNAL_CLASSIFY).
 export const globalBudgets = {
   'ai.profile': { hourly: 60, daily: 300 },
   'ai.projectBrief': { hourly: 120, daily: 1000 },
   'ai.supportTriage': { hourly: 120, daily: 600 },
   'ai.feedbackTriage': { hourly: 30, daily: 150 },
   'import.xplace': { hourly: 120, daily: 600 },
+  // External listings: the first run classifies about 50 listings, later runs a handful a day.
+  'external.classify': { hourly: 60, daily: 200 },
 } as const;
 
 export type ActionKey = keyof typeof actionLimits;
