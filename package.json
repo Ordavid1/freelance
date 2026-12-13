@@ -18,6 +18,8 @@
     "test:feedback": "node --experimental-transform-types --experimental-test-module-mocks --test tests/feedback.test.mjs tests/feedback-triage.test.mjs tests/feedback-votes.test.mjs",
     "test:changelog": "node --experimental-transform-types --experimental-test-module-mocks --test tests/changelog.test.mjs",
     "test:support": "node --experimental-transform-types --experimental-test-module-mocks --test tests/support.test.mjs tests/support-autoreply.test.mjs tests/support-slack-platform.test.mjs tests/support-slack-core.test.mjs tests/support-ai-triage.test.mjs tests/support-slack-routes.test.mjs",
+    "test:external": "node --experimental-transform-types --experimental-test-module-mocks --test tests/external-*.test.mjs",
+    "external:ingest": "node --experimental-transform-types scripts/external/ingest.ts",
     "headhunters:review": "node --experimental-transform-types scripts/headhunters/review.ts",
     "headhunters:reconcile": "node --experimental-transform-types scripts/headhunters/reconcile.ts",
     "billing:seal-tokens": "node --experimental-transform-types scripts/billing/seal-tokens.ts",

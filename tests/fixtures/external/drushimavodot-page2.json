@@ -1,0 +1,37 @@
+{
+  "total": 5,
+  "limit": 3,
+  "offset": 3,
+  "next": null,
+  "attribution": { "name": "דרושים - עבודות", "url": "https://www.drushimavodot.co.il/" },
+  "jobs": [
+    {
+      "id": "syn-103",
+      "title": "כותב תוכן",
+      "company": "",
+      "location": "מרכז",
+      "category": "תוכן",
+      "employment_type": "פרילנס",
+      "remote_work": true,
+      "description": "הפרסום ללא שם מעסיק.",
+      "published_at": "2026-12-04T08:00:00Z",
+      "updated_at": null,
+      "expires_at": "2026-12-28T08:00:00Z",
+      "url": "https://www.drushimavodot.co.il/job/syn-103?utm_source=partner&utm_medium=jobs_feed"
+    },
+    {
+      "id": "syn-104",
+      "title": "צלם לפרויקט זמני",
+      "company": "הפקות דוגמה",
+      "location": "באר שבע",
+      "category": "צילום",
+      "employment_type": "פרויקט זמני",
+      "remote_work": false,
+      "description": "פרויקט זמני לצילום מוצרים.",
+      "published_at": null,
+      "updated_at": "2026-12-05T08:00:00Z",
+      "expires_at": "2026-12-20T08:00:00Z",
+      "url": "https://www.drushimavodot.co.il/job/syn-104?utm_source=partner&utm_medium=jobs_feed"
+    }
+  ]
+}
