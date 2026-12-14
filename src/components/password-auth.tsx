@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import type { AuthCredential } from '@firebase/auth';
 import { trackPasswordLogin } from '@/lib/analytics';
 import { createSiteSession, postPasswordApi } from '@/lib/auth/client-session';
@@ -41,6 +41,8 @@ export function PasswordAuth({ onSignedIn, pendingGoogle, initialEmail = '' }: {
   const [unverified, setUnverified] = useState(false);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const loading = useRef<Promise<void> | null>(null);
+  const ids = useId();
+  const tabRefs = useRef<Record<'signin' | 'signup', HTMLButtonElement | null>>({ signin: null, signup: null });
 
   // The SDK is fetched ahead of the click, so signing in does not wait for it.
   useEffect(() => {
@@ -95,6 +97,17 @@ export function PasswordAuth({ onSignedIn, pendingGoogle, initialEmail = '' }: {
     finally { setBusy(false); }
   }
 
+  // Sign in | create account: an equal-width segmented control above the fields (roving tabindex, arrow keys switch and move focus).
+  function onTabKey(event: KeyboardEvent) {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const next: 'signin' | 'signup' = event.key === 'Home' ? 'signin' : event.key === 'End' ? 'signup' : mode === 'signin' ? 'signup' : 'signin';
+    switchMode(next);
+    tabRefs.current[next]?.focus();
+  }
+  const tabButton = (id: 'signin' | 'signup', label: string) => <button type="button" role="tab" id={`${ids}-${id}`} aria-selected={mode === id} aria-controls={`${ids}-panel`} tabIndex={mode === id ? 0 : -1} ref={(node) => { tabRefs.current[id] = node; }} className={`${styles.tab} ${mode === id ? styles.tabOn : ''}`} onClick={() => switchMode(id)}>{label}</button>;
+  const tabs = <div className={styles.tabs} role="tablist" aria-label={copy.tabsLabel} onKeyDown={onTabKey}>{tabButton('signin', copy.modeSignIn)}{tabButton('signup', copy.modeSignUp)}</div>;
+
   const disabled = busy || !loaded;
   const emailField = <label className={styles.field}>{copy.fields.email}<input type="email" name="email" autoComplete="email" required maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} /></label>;
   const failure = error && <p className={styles.fail} role="alert">{error}</p>;
@@ -108,6 +121,8 @@ export function PasswordAuth({ onSignedIn, pendingGoogle, initialEmail = '' }: {
   </form>;
 
   if (mode === 'signup') return <div>
+    {tabs}
+    <div role="tabpanel" id={`${ids}-panel`} aria-labelledby={`${ids}-signup`}>
     <form onSubmit={signUp}>
       <div className={styles.row}>
         <label className={styles.field}>{copy.fields.firstName}<input name="given-name" autoComplete="given-name" required maxLength={100} value={firstName} onChange={(event) => setFirstName(event.target.value)} /></label>
@@ -117,11 +132,13 @@ export function PasswordAuth({ onSignedIn, pendingGoogle, initialEmail = '' }: {
       <button type="submit" className="button signin-submit" disabled={disabled}>{busy ? copy.submit.busy : copy.submit.signUp}</button>
       {status}{failure}
     </form>
-    <div className={styles.links}><button type="button" className={styles.link} onClick={() => switchMode('signin')}>{copy.backToSignIn}</button></div>
+    </div>
   </div>;
 
   return <div>
+    {tabs}
     {pendingGoogle && <p className="signin-notice" role="status">{copy.accountExistsWithPassword}</p>}
+    <div role="tabpanel" id={`${ids}-panel`} aria-labelledby={`${ids}-signin`}>
     <form onSubmit={signIn}>
       {emailField}
       <label className={styles.field}>{copy.fields.password}<input type="password" name="current-password" autoComplete="current-password" required maxLength={128} value={password} onChange={(event) => setPassword(event.target.value)} /></label>
@@ -129,9 +146,7 @@ export function PasswordAuth({ onSignedIn, pendingGoogle, initialEmail = '' }: {
       {status}{failure}
       {unverified && <p className="signin-notice" role="status">{copy.notVerified}</p>}
     </form>
-    <div className={styles.links}>
-      <button type="button" className={styles.link} onClick={() => switchMode('signup')}>{copy.tabSignUp}</button>
-      <button type="button" className={styles.link} onClick={() => switchMode('forgot')}>{copy.forgotPassword}</button>
+    <div className={styles.links}><button type="button" className={styles.link} onClick={() => switchMode('forgot')}>{copy.forgotPassword}</button></div>
     </div>
   </div>;
 }

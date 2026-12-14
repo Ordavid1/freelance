@@ -35,8 +35,9 @@ resource "google_project_iam_custom_role" "runtime_auth_session" {
   project     = var.project_id
   role_id     = "freelanceRuntimeAuthSession"
   title       = "Freelance Runtime Auth Sessions"
-  description = "Allows the runtime to create and verify sessions and to revoke a user's refresh tokens (moderator account decisions), without managing user accounts."
-  permissions = ["firebaseauth.users.createSession", "firebaseauth.users.get", "firebaseauth.users.update"]
+  description = "Allows the runtime to create and verify sessions and to revoke a user's refresh tokens (moderator account decisions), and to create email/password users, without managing other accounts."
+  # firebaseauth.users.create and .sendEmail: email/password sign-up creates users and generates set-password links through the Admin SDK.
+  permissions = ["firebaseauth.users.create", "firebaseauth.users.createSession", "firebaseauth.users.get", "firebaseauth.users.sendEmail", "firebaseauth.users.update"]
   stage       = "GA"
 }
 resource "google_project_iam_member" "runtime_auth_session" {
