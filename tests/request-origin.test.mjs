@@ -23,7 +23,7 @@ function load(path, env, stubs) {
 const cookieNames = loadModule('src/lib/auth/session-cookie.ts');
 const env = { NODE_ENV: 'production', NEXT_PUBLIC_SITE_URL: 'https://freelance-place.com' };
 function session(config = env) {
-  return load('src/lib/auth/session.ts', config, { 'server-only': {}, 'next/headers': {}, './firebase-admin': {}, './session-cookie': cookieNames, './session-revocation': { isSessionRevoked: async () => false }, './providers': loadModule('src/lib/auth/providers.ts') });
+  return load('src/lib/auth/session.ts', config, { 'server-only': {}, 'next/headers': {}, './firebase-admin': {}, './session-cookie': cookieNames, './session-revocation': { isSessionRevoked: async () => false }, './providers': loadModule('src/lib/auth/providers.ts'), '@/lib/security/runtime-switch': { featureEnabled: async () => true } });
 }
 const { isSameOrigin } = session();
 const backend = 'http://localhost:8080/api/integrations/nango/session';

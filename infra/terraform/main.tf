@@ -326,8 +326,14 @@ resource "google_identity_platform_config" "default" {
     phone_number {
       enabled = false
     }
-    # The app accepts Google and email/password sign-in (src/lib/auth/providers.ts). The password provider stays on so that applying this
-    # file does not switch the feature off; the app itself shows and accepts it only while runtimeSwitches/passwordSignIn is on.
+    # The app accepts Google and email/password sign-in (src/lib/auth/providers.ts). The email provider is ALREADY ENABLED on the live project
+    # and is kept on here so that applying this file does not switch it off; the app itself shows and accepts it only while
+    # runtimeSwitches/passwordSignIn is on.
+    # BEFORE switching passwordSignIn on, and before ANY terraform apply: reCAPTCHA Enterprise ENFORCE for email/password must be set on
+    # Identity Platform (it is not managed by this file, see below), or the sign-up and sign-in calls the browser makes straight to Identity
+    # Platform are unprotected.
+    # blocking_functions / `disabled_user_signup` is deliberately NOT set: it would also block NEW GOOGLE sign-ups, which create their users
+    # client-side. Sign-up through the app's own route (src/app/api/auth/password/register) is what the human check and limits protect.
     # One account per email: allow_duplicate_emails is left at its default (false) on purpose, so a Google and a password sign-in with the same
     # address are always the same uid.
     email {

@@ -27,3 +27,19 @@ export async function postPasswordApi(path: string, body: Record<string, unknown
   const data = await response.json().catch(() => ({})) as Record<string, unknown>;
   return { ok: response.ok, status: response.status, data };
 }
+
+/**
+ * Tells the server the signed-in person just added (`added`) or changed (`changed`) their password. A change is what ends the account's other
+ * sign-ins, so the call matters: it is tried once more (with a fresh ID token) after a network error or a 5xx answer. Resolves `true` once the
+ * server confirmed it, `false` when both attempts failed (never throws), so the caller can warn that other devices may still be signed in.
+ */
+export async function reportPasswordUpdated(change: 'added' | 'changed', user: TokenSource): Promise<boolean> {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const { ok, status } = await postPasswordApi('/api/auth/password/updated', { change, idToken: await user.getIdToken(true) });
+      if (ok) return true;
+      if (status < 500) return false;
+    } catch { /* network error or token refresh failure: try once more */ }
+  }
+  return false;
+}

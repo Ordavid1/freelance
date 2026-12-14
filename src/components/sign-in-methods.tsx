@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { createSiteSession, postPasswordApi } from '@/lib/auth/client-session';
+import { createSiteSession, reportPasswordUpdated } from '@/lib/auth/client-session';
 import { getClientAuth } from '@/lib/auth/firebase-client';
 import { passwordCopy as copy } from '@/lib/auth/password-copy';
 import { checkPassword } from '@/lib/auth/password-policy';
@@ -69,8 +69,8 @@ export function SignInMethods() {
         const { user } = await popup;
         if (user.uid !== viewer.user!.uid) throw new Error('ACCOUNT_MISMATCH');
         await sdk.linkWithCredential(user, sdk.EmailAuthProvider.credential(email, next));
-        const reported = await postPasswordApi('/api/auth/password/updated', { change: 'added', idToken: await user.getIdToken(true) });
-        if (!reported.ok) throw new Error('NOT_RECORDED');
+        // The password is linked already; the report only records it (nothing is ended for an added password), so a failure is not shown.
+        await reportPasswordUpdated('added', user);
         await sdk.signOut(auth);
         setForm(null); setDone(copy.methods.added); await refresh();
       } catch (cause) {
@@ -91,14 +91,18 @@ export function SignInMethods() {
       // The browser keeps no Firebase session, so "confirm it is you" is a sign-in with the current password.
       const { user } = await sdk.signInWithEmailAndPassword(auth, email, current);
       await sdk.updatePassword(user, next);
-      const reported = await postPasswordApi('/api/auth/password/updated', { change: 'changed', idToken: await user.getIdToken(true) });
-      if (!reported.ok) throw new Error('NOT_RECORDED');
-      await sdk.signOut(auth);
-      // Every session of the account just ended, this browser's included: sign in again with the new password for a fresh cookie.
+      // Ordering matters. Changing the password already invalidated every session cookie of the account, this browser's included, and
+      // /api/auth/password/updated is cookie-authenticated. So: (1) sign in with the new password and replace this browser's cookie, (2) report
+      // the change, which revokes the refresh tokens and ends all other sign-ins, (3) only if that succeeded (it also killed the cookie from
+      // step 1) sign in once more for a cookie minted after the revocation. If the report fails twice the step-1 cookie stays valid, the person
+      // stays signed in, and we warn that other devices may still be signed in.
       const again = await sdk.signInWithEmailAndPassword(auth, email, next);
       await createSiteSession(again.user);
+      const othersEnded = await reportPasswordUpdated('changed', again.user);
+      if (othersEnded) await createSiteSession((await sdk.signInWithEmailAndPassword(auth, email, next)).user);
       await sdk.signOut(auth);
-      setForm(null); setDone(copy.methods.changed);
+      setForm(null);
+      if (othersEnded) setDone(copy.methods.changed); else setError(copy.methods.changedOthersNotEnded);
     } catch (cause) {
       await sdk.signOut(auth).catch(() => {});
       const code = String((cause as { code?: unknown } | null)?.code ?? '');

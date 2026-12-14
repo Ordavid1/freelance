@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { AuthCredential } from '@firebase/auth';
 import { trackPasswordLogin, trackPasswordSignUp } from '@/lib/analytics';
-import { createSiteSession, postPasswordApi } from '@/lib/auth/client-session';
+import { createSiteSession, postPasswordApi, reportPasswordUpdated } from '@/lib/auth/client-session';
 import { getClientAuth } from '@/lib/auth/firebase-client';
 import { passwordCopy as copy } from '@/lib/auth/password-copy';
 import { checkPassword } from '@/lib/auth/password-policy';
@@ -131,7 +131,7 @@ export function PasswordAuth({ onSignedIn, pendingGoogle, initialEmail = '' }: {
         catch (cause) { if (code(cause) !== 'auth/provider-already-linked') throw cause; }
         await createSiteSession(user, nameParts(sdk.getAdditionalUserInfo(credential)?.profile));
         // The report is best effort: the account is already connected and signed in.
-        await postPasswordApi('/api/auth/password/updated', { change: 'added', idToken: await user.getIdToken(true) }).catch(() => {});
+        await reportPasswordUpdated('added', user);
         await sdk.signOut(auth);
         await trackPasswordLogin();
         setMerged(true);

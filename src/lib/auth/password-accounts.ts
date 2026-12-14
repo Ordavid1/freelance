@@ -12,7 +12,7 @@ import { sendAuthMail } from './auth-mail-send';
 // routes stay thin and the rules (one account per email, mail from our domain, links to our page) live in one place.
 //
 // One account per email: an address that already has an account is never given a second one. A Google-only account gets the merge email
-// (a one-time link that sets the password on the SAME uid); a password account gets a reset link; an unverified one a new verification.
+// (a one-time link that sets the password on the SAME uid); any existing password account, verified or not, gets a reset link and keeps its password.
 
 const GOOGLE = 'google.com';
 const PASSWORD = 'password';
@@ -73,14 +73,9 @@ export async function registerPasswordAccount(input: RegisterInput, origin: stri
     await sendActionMail('googleMerge', existing, origin, 'auth.password.merge_mail_sent');
     return 'google-merge';
   }
-  // A password account that never verified its address: the latest sign-up replaces the unproven password and asks for verification again.
-  if (hasProvider(existing, PASSWORD) && !existing.emailVerified) {
-    await adminAuth().updateUser(existing.uid, { password: input.password, ...(displayName ? { displayName } : {}) });
-    await seedContactName(existing.uid, { firstName, lastName });
-    await sendActionMail('verifyEmail', existing, origin, 'auth.password.verification_sent');
-    return 'check-email';
-  }
-  // Already a verified password account: never reveal it; the mail offers a reset to whoever owns the mailbox.
+  // Any other existing password account, verified or not: its credentials are NEVER touched by a sign-up (the caller has not proven the
+  // mailbox, and a verification could land between lookup and write). The mail carries a reset link only the mailbox owner can use; redeeming
+  // it also verifies the address. The answer is the same as for a new address.
   await sendActionMail('resetPassword', existing, origin, 'auth.password.reset_mail_sent');
   return 'check-email';
 }

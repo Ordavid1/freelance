@@ -21,7 +21,7 @@ const STOPPED_BY_BUDGET: Record<RuntimeFeature, boolean> = {
   mcp: true, // a public endpoint whose traffic other people decide
   feedback: false, // its AI triage already stops with 'ai' (featureEnabled('ai') in src/lib/feedback/triage.ts) and the intake itself costs nothing
   feedbackVotes: false, // no cost: a vote is one small write by a signed-in, rate-limited account
-  passwordSignIn: false, // an auth method, not a cost feature; its mail volume is bounded by the per-address limits of its routes
+  passwordSignIn: false, // an auth method, not a cost feature; its mail volume is bounded by the per-client-address and per-mailbox limits of its routes
   externalListings: false, // its only cost is the model call, which already stops with 'ai' (featureEnabled('ai') before every classification)
 };
 

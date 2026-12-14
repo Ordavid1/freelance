@@ -16,6 +16,8 @@ const copyModule = loadModule('src/lib/auth/password-copy.ts');
 const ORIGIN = 'https://freelance-place.com';
 // Objects built inside the vm context have another Object prototype; compare them as plain JSON.
 const plain = (value) => JSON.parse(JSON.stringify(value));
+// The links of a mail's HTML as parsed URLs (the attribute value is HTML-escaped, so `&amp;` is decoded first).
+const mailLinks = (html) => [...html.matchAll(/href="([^"]+)"/g)].map((match) => new URL(match[1].replaceAll('&amp;', '&')));
 
 // ---------- provider allow-list ----------
 const token = (provider, email_verified = true) => ({ email_verified, firebase: { sign_in_provider: provider } });
@@ -69,7 +71,8 @@ test('a Firebase action link is rewritten onto our own origin and page', () => {
   assert.deepEqual([...url.searchParams.keys()].sort(), ['mode', 'oobCode']);
   assert.equal(url.searchParams.get('mode'), 'resetPassword');
   assert.equal(url.searchParams.get('oobCode'), 'AbC123_-xyZ987');
-  assert.ok(!reset.includes('firebaseapp.com') && !reset.includes('apiKey'));
+  assert.equal(url.hostname, new URL(ORIGIN).hostname);
+  assert.equal(url.searchParams.has('apiKey'), false);
   assert.equal(new URL(links.ourActionLink(firebaseLink('verifyEmail'), ORIGIN)).searchParams.get('mode'), 'verifyEmail');
   assert.equal(new URL(links.ourActionLink(firebaseLink('resetPassword'), ORIGIN, { flow: 'merge' })).searchParams.get('flow'), 'merge');
 });
@@ -121,6 +124,8 @@ function world({ users = [], switchOn = true, env = {}, resendFails = false } = 
     '@/lib/db/firestore': { firestore: () => db },
     '@/lib/auth/firebase-admin': { adminAuth: () => admin },
     '@/lib/security/runtime-switch': { featureEnabled: async (feature) => feature === 'passwordSignIn' && switchOn },
+    // The routes use the REAL limiter on the fake Firestore (the policy adapter gets its own recording stub below).
+    '@/lib/security/rate-limit': loadModule('src/lib/security/rate-limit.ts', { stubs: { 'node:crypto': { createHash }, 'firebase-admin/firestore': { Timestamp: { fromMillis: (ms) => ms } }, '@/lib/db/firestore': { firestore: () => db } } }),
     '@/lib/audience/signin-sync': { seedContactName: async (uid, name) => { calls.seeded.push([uid, name]); }, recordSignInContact: async () => {} },
     resend: { Resend: class { emails = { send: async (message) => { if (resendFails) return { data: null, error: { name: 'x' } }; calls.sent.push(message); return { data: { id: 'm1' }, error: null }; } }; } },
   };
@@ -157,8 +162,11 @@ test('register: a new address gets a verification email from our domain and the 
   assert.deepEqual(plain(w.calls.seeded[0][1]), { firstName: 'Dana', lastName: 'Levi' }, 'names reach the audience sync');
   assert.equal(w.calls.sent.length, 1);
   assert.equal(w.calls.sent[0].to, 'new@example.com');
-  assert.ok(w.calls.sent[0].html.includes(`${ORIGIN}/auth/action?mode=verifyEmail`.replace('&', '&amp;')) || w.calls.sent[0].html.includes(`${ORIGIN}/auth/action?mode=verifyEmail`));
-  assert.ok(!w.calls.sent[0].html.includes('firebaseapp.com'), 'never Firebase\'s own handler');
+  const actionLinks = mailLinks(w.calls.sent[0].html).filter((link) => link.pathname === '/auth/action');
+  assert.equal(actionLinks.length, 1);
+  assert.equal(actionLinks[0].origin, ORIGIN);
+  assert.equal(actionLinks[0].searchParams.get('mode'), 'verifyEmail');
+  assert.ok(mailLinks(w.calls.sent[0].html).every((link) => link.hostname === new URL(ORIGIN).hostname), 'never Firebase\'s own handler');
   assert.deepEqual(w.limited, ['auth.register']);
 });
 
@@ -172,9 +180,11 @@ test('register: an existing password account (verified or not) is answered exact
     assert.equal(await response.text(), baseline, `verified=${emailVerified}`);
     assert.equal(w.calls.created.length, 0, 'never a second account');
     assert.equal(w.calls.sent.length, 1);
-    assert.equal(w.calls.sent[0].subject.includes('איפוס') || w.calls.sent[0].subject.includes('אימות'), true);
-    // A verified account keeps its password; an unverified one takes the newest unproven password.
-    assert.equal(w.calls.updated.length, emailVerified ? 0 : 1);
+    assert.match(w.calls.sent[0].subject, /איפוס/);
+    // Credentials of an existing account are never touched by a sign-up, verified or not: the owner gets a reset link instead.
+    assert.equal(w.calls.updated.length, 0);
+    assert.deepEqual(w.calls.links, [['resetPassword', 'pass@example.com']]);
+    assert.equal(w.records.get('pass@example.com').password, undefined);
   }
   const disabled = world({ users: [{ ...PASSWORD_USER, disabled: true }] });
   assert.equal(await (await disabled.load('src/app/api/auth/password/register/route.ts').POST(post('/api/auth/password/register', registerBody('pass@example.com')))).text(), baseline);
@@ -227,6 +237,60 @@ test('register: a mail outage changes nothing about the answer; the routes answe
   assert.equal(off.calls.created.length + off.calls.sent.length, 0);
 });
 
+// ---------- per-mailbox limit ----------
+const mailboxDocument = (email) => createHash('sha256').update(JSON.stringify(['mailbox', email])).digest('hex');
+
+test('per-mailbox limit: the 4th mail within an hour to one address (any case, any of the three routes) is not sent and is answered like success', async () => {
+  const w = world({ users: [{ ...PASSWORD_USER, emailVerified: false }] });
+  const register = w.load('src/app/api/auth/password/register/route.ts').POST;
+  const reset = w.load('src/app/api/auth/password/reset-request/route.ts').POST;
+  const resend = w.load('src/app/api/auth/password/resend-verification/route.ts').POST;
+  const answers = [
+    await (await register(post('/api/auth/password/register', registerBody('pass@example.com')))).text(),
+    await (await reset(post('/api/auth/password/reset-request', { email: 'PASS@example.com' }))).text(),
+    await (await resend(post('/api/auth/password/resend-verification', { email: ' pass@example.com ' }))).text(),
+  ];
+  assert.equal(w.calls.sent.length, 3);
+  const blocked = [
+    await register(post('/api/auth/password/register', registerBody('pass@example.com'))),
+    await reset(post('/api/auth/password/reset-request', { email: 'pass@example.com' })),
+    await resend(post('/api/auth/password/resend-verification', { email: 'pass@example.com' })),
+  ];
+  assert.deepEqual(await Promise.all(blocked.map((response) => response.status)), [200, 200, 200]);
+  assert.equal(await blocked[0].text(), answers[0], 'register answers as before');
+  assert.equal(await blocked[1].text(), answers[1]);
+  assert.equal(await blocked[2].text(), '{"ok":true}');
+  assert.equal(w.calls.sent.length, 3, 'no mail past the limit');
+  assert.equal(w.calls.links.length, 3, 'no link is generated either');
+  // Another address is unaffected, and the bucket is keyed on a hash, never on the address.
+  await reset(post('/api/auth/password/reset-request', { email: 'pass2@example.com' }));
+  assert.equal((await w.db.collection('securityRateLimits').doc(mailboxDocument('pass@example.com')).get()).exists, true);
+  assert.equal((await w.db.collection('securityRateLimits').doc(mailboxDocument('pass@example.com')).get()).get('windows')[0].count, 3);
+});
+
+test('per-mailbox limit: an unknown address spends the same budget (no enumeration); invalid input spends none; the window is 3 an hour, 10 a day', async () => {
+  const w = world();
+  const reset = w.load('src/app/api/auth/password/reset-request/route.ts').POST;
+  await reset(post('/api/auth/password/reset-request', { email: 'not-an-email' }));
+  assert.equal((await w.db.collection('securityRateLimits').doc(mailboxDocument('not-an-email')).get()).exists, false);
+  for (let i = 0; i < 5; i += 1) assert.equal((await reset(post('/api/auth/password/reset-request', { email: 'nobody@example.com' }))).status, 200);
+  assert.equal((await w.db.collection('securityRateLimits').doc(mailboxDocument('nobody@example.com')).get()).get('windows')[0].count, 3);
+  const limits = loadModule('src/lib/security/rate-limit.ts', { stubs: { 'node:crypto': { createHash }, 'firebase-admin/firestore': {}, '@/lib/db/firestore': {} } });
+  assert.deepEqual(plain(limits.addressMailLimits), [{ windowMs: 3_600_000, max: 3 }, { windowMs: 86_400_000, max: 10 }]);
+});
+
+test('per-mailbox limit: when the counter cannot be read the route fails closed with 503 and sends no mail', async () => {
+  const w = world({ users: [PASSWORD_USER] });
+  const broken = loadModule('src/lib/security/rate-limit.ts', { stubs: { 'node:crypto': { createHash }, 'firebase-admin/firestore': {}, '@/lib/db/firestore': { firestore: () => ({ runTransaction: async () => { throw new Error('down'); } }) } } });
+  assert.equal((await broken.consumeAddressMailLimit('a@b.co')).status, 'unavailable');
+  const warn = console.warn; console.warn = () => {};
+  try {
+    const { response } = await broken.consumeAddressMailLimit('a@b.co');
+    assert.equal(response.status, 503);
+  } finally { console.warn = warn; }
+  assert.equal(w.calls.sent.length, 0);
+});
+
 // ---------- forgot password / resend ----------
 test('forgot password: the same answer for every address; mail only to an account; a Google-only account gets the merge email', async () => {
   const w = world({ users: [PASSWORD_USER, GOOGLE_USER] });
@@ -274,6 +338,61 @@ test('reset: an expired or used code is reported as an invalid link, an outage a
   assert.equal((await POST(post('/api/auth/password/reset', { oobCode: 'AbC123_-xyZ987', password: 'Abcdefgh1!' }))).status, 503);
   assert.equal(w.calls.revoked.length, 0);
   world.fetchAnswer = () => Response.json({ email: 'person@example.com' });
+});
+
+// ---------- updated route: token problems are 401, our own failures are logged 503 ----------
+async function callUpdated(w, body, { user = { uid: 'uid-1' } } = {}) {
+  world.signedIn = user;
+  const errors = [];
+  // The policy adapter also logs every 5xx (`server_error`); only this route's own failure lines are collected.
+  const original = console.error; console.error = (line) => { const entry = JSON.parse(line); if (entry.event === 'password_updated_failed') errors.push(entry); };
+  try {
+    const response = await w.load('src/app/api/auth/password/updated/route.ts').POST(post('/api/auth/password/updated', body));
+    return { response, errors };
+  } finally { console.error = original; world.signedIn = undefined; }
+}
+const fresh = () => ({ uid: 'uid-1', auth_time: Math.floor(Date.now() / 1000) });
+
+test('updated: a rejected ID token is 401 and is not logged as a failure', async () => {
+  for (const code of ['auth/id-token-expired', 'auth/id-token-revoked', 'auth/argument-error', 'auth/invalid-id-token']) {
+    const w = world({ users: [PASSWORD_USER] });
+    w.admin.verifyIdToken = async () => { throw Object.assign(new Error('bad'), { code }); };
+    const { response, errors } = await callUpdated(w, { change: 'changed', idToken: 'x' });
+    assert.equal(response.status, 401, code);
+    assert.deepEqual(errors, [], code);
+    assert.equal(w.calls.revoked.length, 0);
+  }
+  const other = world({ users: [PASSWORD_USER] });
+  other.admin.verifyIdToken = async () => ({ uid: 'someone-else', auth_time: Math.floor(Date.now() / 1000) });
+  assert.equal((await callUpdated(other, { change: 'changed', idToken: 'x' })).response.status, 401);
+});
+
+test('updated: an unexpected Admin SDK failure is logged and answered 503, at every stage', async () => {
+  const stages = [
+    ['verify_token', (w) => { w.admin.verifyIdToken = async () => { throw Object.assign(new Error('network down'), { code: 'auth/internal-error' }); }; }, 'changed'],
+    ['end_other_sessions', (w) => { w.admin.verifyIdToken = async () => fresh(); w.admin.revokeRefreshTokens = async () => { throw new Error('revoke failed'); }; }, 'changed'],
+    ['record', (w) => { w.admin.verifyIdToken = async () => fresh(); w.admin.getUser = async () => { throw new Error('lookup failed'); }; }, 'added'],
+  ];
+  for (const [stage, arrange, change] of stages) {
+    const w = world({ users: [PASSWORD_USER] });
+    arrange(w);
+    const { response, errors } = await callUpdated(w, { change, idToken: 'x' });
+    assert.equal(response.status, 503, stage);
+    assert.equal((await response.json()).code, 'UNAVAILABLE');
+    assert.equal(errors.length, 1, stage);
+    assert.equal(errors[0].event, 'password_updated_failed');
+    assert.equal(errors[0].severity, 'ERROR');
+    assert.equal(errors[0].stage, stage);
+  }
+});
+
+test('updated: a fresh token of the signed-in account ends the other sign-ins', async () => {
+  const w = world({ users: [PASSWORD_USER] });
+  w.admin.verifyIdToken = async () => fresh();
+  const { response, errors } = await callUpdated(w, { change: 'changed', idToken: 'x' });
+  assert.equal(response.status, 200);
+  assert.deepEqual(w.calls.revoked, ['uid-1']);
+  assert.deepEqual(errors, []);
 });
 
 // ---------- session route ----------
@@ -327,24 +446,51 @@ test('POST /api/auth/session: unverified password, stale sign-in and unknown pro
   }
 });
 
+// The real acceptedSession of src/lib/auth/session.ts, with a switch the test controls and a read counter.
+function realAcceptedSession({ passwordSignIn }) {
+  const reads = [];
+  const module = loadModule('src/lib/auth/session.ts', { env: { NODE_ENV: 'production', NEXT_PUBLIC_SITE_URL: ORIGIN }, stubs: {
+    'next/headers': { cookies: async () => ({ get: () => undefined }) },
+    '@/lib/security/runtime-switch': { featureEnabled: async (feature) => { reads.push(feature); return feature === 'passwordSignIn' && passwordSignIn; } },
+    './firebase-admin': { adminAuth: () => ({}) }, './session-revocation': { isSessionRevoked: async () => false },
+  } });
+  return { acceptedSession: module.acceptedSession, reads };
+}
+
+function sessionGet(claims, { passwordSignIn = true } = {}) {
+  const { acceptedSession, reads } = realAcceptedSession({ passwordSignIn });
+  const route = loadModule('src/app/api/auth/session/route.ts', { env: { NODE_ENV: 'production', NEXT_PUBLIC_SITE_URL: ORIGIN }, stubs: {
+    'next/headers': { cookies: async () => ({ get: () => undefined }) }, 'next/server': { NextResponse, after: () => {} },
+    '@/lib/auth/session': { readSessionCookie: async () => 'cookie', verifySession: async () => ({ uid: 'u', email: 'a@b.co', ...claims }), acceptedSession, isSameOrigin: () => true, FIVE_DAYS_MS: 1, SESSION_COOKIE: 'fz_session', sessionCookieOptions: () => ({}) },
+    '@/lib/auth/session-revocation': {}, '@/lib/audience/signin-sync': {}, '@/lib/security/runtime-switch': {}, '@/lib/auth/firebase-admin': {}, 'node:crypto': { timingSafeEqual },
+    '@/lib/security/request-body': {}, '@/lib/support/shared': {}, '@/lib/auth/session-cookie': { LEGACY_SESSION_COOKIE: 'fz_session', SESSION_COOKIE_NAMES: [], allSessionCookies: () => [] },
+    '@/lib/security/policy': loadPolicy({ '@/lib/auth/session': { isSameOrigin: () => true, getCurrentUser: async () => null } }, {}),
+  } });
+  return { read: async () => (await (await route.GET(new Request(`${ORIGIN}/api/auth/session`))).json()).user, reads };
+}
+
 test('GET /api/auth/session reports a password session only when its address is verified', async () => {
   for (const [claims, signedIn] of [[{ email_verified: true, firebase: { sign_in_provider: 'password' } }, true], [{ email_verified: false, firebase: { sign_in_provider: 'password' } }, false], [{ email_verified: true, firebase: { sign_in_provider: 'google.com' } }, true]]) {
-    const { module } = sessionRoute({ decoded: { uid: 'u', email: 'a@b.co', ...claims } });
-    const stub = loadModule('src/app/api/auth/session/route.ts', { env: { NODE_ENV: 'production', NEXT_PUBLIC_SITE_URL: ORIGIN }, stubs: {
-      'next/headers': { cookies: async () => ({ get: () => undefined }) }, 'next/server': { NextResponse, after: () => {} },
-      '@/lib/auth/session': { readSessionCookie: async () => 'cookie', verifySession: async () => ({ uid: 'u', email: 'a@b.co', ...claims }), isSameOrigin: () => true, FIVE_DAYS_MS: 1, SESSION_COOKIE: 'fz_session', sessionCookieOptions: () => ({}) },
-      '@/lib/auth/session-revocation': {}, '@/lib/audience/signin-sync': {}, '@/lib/security/runtime-switch': {}, '@/lib/auth/firebase-admin': {}, 'node:crypto': { timingSafeEqual },
-      '@/lib/security/request-body': {}, '@/lib/support/shared': {}, '@/lib/auth/session-cookie': { LEGACY_SESSION_COOKIE: 'fz_session', SESSION_COOKIE_NAMES: [], allSessionCookies: () => [] },
-      '@/lib/security/policy': loadPolicy({ '@/lib/auth/session': { isSameOrigin: () => true, getCurrentUser: async () => null } }, {}),
-    } });
-    void module;
-    const body = await (await stub.GET(new Request(`${ORIGIN}/api/auth/session`))).json();
-    assert.equal(body.user !== null, signedIn, JSON.stringify(claims));
+    assert.equal((await sessionGet(claims).read()) !== null, signedIn, JSON.stringify(claims));
   }
 });
 
+test('kill switch: with passwordSignIn off, GET /api/auth/session no longer reports a password session; Google is unaffected and never reads the switch', async () => {
+  const password = { email_verified: true, firebase: { sign_in_provider: 'password' } };
+  const google = { email_verified: true, firebase: { sign_in_provider: 'google.com' } };
+  assert.equal(await sessionGet(password, { passwordSignIn: false }).read(), null);
+  assert.notEqual(await sessionGet(password, { passwordSignIn: true }).read(), null);
+  const g = sessionGet(google, { passwordSignIn: false });
+  assert.notEqual(await g.read(), null);
+  assert.deepEqual(g.reads, [], 'no switch read for Google sessions');
+});
+
+test('the provider-to-switch map names the password switch only', () => {
+  assert.deepEqual(plain(providers.PROVIDER_SWITCH), { password: 'passwordSignIn' });
+});
+
 // ---------- operation registry ----------
-test('the password operations are registered with per-address limits, bot checks and reasons', () => {
+test('the password operations are registered with per-client-address limits, bot checks and reasons', () => {
   const { operations } = loadModule('src/lib/security/operations.ts', { stubs: { '@/lib/headhunters/messages': { HEADHUNTER_API_ERRORS: { SIGN_IN: 'a', FORBIDDEN: 'b' } } } });
   const limits = loadModule('src/lib/security/rate-limit.ts', { stubs: { 'firebase-admin/firestore': {}, '@/lib/db/firestore': {}, 'node:crypto': { createHash } } });
   const expected = {

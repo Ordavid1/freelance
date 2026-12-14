@@ -76,6 +76,8 @@ export const passwordCopy = {
     addPasswordHelp: 'כדי לוודא שזה אתם, תתבקשו להתחבר שוב עם Google, ואז תבחרו סיסמה.',
     added: 'הסיסמה נוספה לחשבון.',
     changed: 'הסיסמה שונתה, וההתחברויות האחרות נותקו.',
+    // The password changed but the server could not confirm ending the other sign-ins (even after one retry).
+    changedOthersNotEnded: 'הסיסמה שונתה, אך לא הצלחנו לנתק את שאר ההתחברויות. ייתכן שמכשירים אחרים עדיין מחוברים. כדי לנתק אותם, שנו את הסיסמה שוב.',
     reauthFailed: 'האישור מחדש נכשל. בדקו את הסיסמה הנוכחית ונסו שוב.',
   },
   // The header entry opens this panel when the switch is on.

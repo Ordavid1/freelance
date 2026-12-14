@@ -56,9 +56,10 @@ export const anonymousLimits = {
   // MCP authorization server (src/lib/oauth). AI platforms register and connect from shared egress addresses, so these are generous.
   'oauth.register': [{ windowMs: 10 * MINUTE, max: 60 }, { windowMs: DAY, max: 600 }],
   'oauth.authorize': [{ windowMs: 10 * MINUTE, max: 60 }, { windowMs: DAY, max: 600 }],
-  // Email-and-password sign-in (src/app/api/auth/password). Each of these can send an email to an address the caller chooses, so they are
-  // tight: a person types an address a handful of times, a flood is a mail-bombing attempt. The reset code itself is unguessable; its
-  // limit only bounds guessing.
+  // Email-and-password sign-in (src/app/api/auth/password). These are per CLIENT address, like everything in this table. Each of the first
+  // three can send an email to an address the caller chooses, so they are tight; the per-MAILBOX limit is separate (`addressMailLimits`
+  // below), because one client address can target many mailboxes and many client addresses can target one. The reset code itself is
+  // unguessable; its limit only bounds guessing.
   'auth.register': [{ windowMs: 10 * MINUTE, max: 5 }, { windowMs: DAY, max: 20 }],
   'auth.resetRequest': [{ windowMs: 10 * MINUTE, max: 5 }, { windowMs: DAY, max: 20 }],
   'auth.resendVerification': [{ windowMs: 10 * MINUTE, max: 5 }, { windowMs: DAY, max: 15 }],
@@ -66,6 +67,9 @@ export const anonymousLimits = {
 } as const;
 
 const HOUR = 60 * MINUTE;
+// Mails the auth routes may send to ONE email address, whoever asks and from wherever (register, forgot password and resend verification
+// share this budget). It bounds mail-bombing of a single mailbox by an attacker who rotates client addresses.
+export const addressMailLimits: readonly Policy[] = [{ windowMs: HOUR, max: 3 }, { windowMs: DAY, max: 10 }];
 // Site-wide ceilings per cost feature, independent of who calls. They bound spend when many accounts or
 // addresses act together. Override with GLOBAL_BUDGET_<FEATURE>_HOURLY / _DAILY (feature in upper snake
 // case: AI_PROFILE, AI_PROJECT_BRIEF, AI_SUPPORT_TRIAGE, AI_FEEDBACK_TRIAGE, IMPORT_XPLACE, EXTERNAL_CLASSIFY).
@@ -136,6 +140,19 @@ export async function enforceAnonymousLimit(ip: string, action: AnonymousAction)
     const retryAfter = await consume(sha256(['ip', ip, action]), anonymousLimits[action]);
     return retryAfter ? tooMany(retryAfter) : null;
   } catch { return unavailable(); }
+}
+
+/**
+ * Per-mailbox budget of the email-and-password routes. `email` is the address the caller typed; it is trimmed and lower-cased here, and only its
+ * SHA-256 hash is used as the document id, so no address is stored. Spent for every address alike (registered or not), so the outcome says
+ * nothing about the account. `limited`: send no mail and answer as for success. `unavailable`: the counter failed; the carried response is
+ * the 503 to send (fail closed, like every other limit here).
+ */
+export async function consumeAddressMailLimit(email: string): Promise<{ status: 'ok' } | { status: 'limited' } | { status: 'unavailable'; response: Response }> {
+  try {
+    const retryAfter = await consume(sha256(['mailbox', email.trim().toLowerCase()]), addressMailLimits);
+    return retryAfter ? { status: 'limited' } : { status: 'ok' };
+  } catch { return { status: 'unavailable', response: unavailable() }; }
 }
 
 const envName = (feature: BudgetFeature) => feature.replace(/([a-z])([A-Z])/g, '$1_$2').replace(/\./g, '_').toUpperCase();
