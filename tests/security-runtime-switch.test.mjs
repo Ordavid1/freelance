@@ -130,3 +130,15 @@ test("the budget guard does not stop 'externalListings' (its only cost is the mo
   const { BUDGET_STOPPED_FEATURES } = setup().mod;
   assert.deepEqual([...BUDGET_STOPPED_FEATURES], ['ai', 'mcp']);
 });
+
+test("'passwordSignIn' is opt-in with no variable: missing, unreadable or anything but enabled: true is off, and the budget guard leaves it alone", async () => {
+  const warn = console.warn; console.warn = () => {};
+  try {
+    for (const seed of [{}, { runtimeSwitches: { passwordSignIn: {} } }, { runtimeSwitches: { passwordSignIn: { enabled: 'true' } } }, { runtimeSwitches: { passwordSignIn: { enabled: false } } }]) {
+      assert.equal(await setup({ seed }).mod.featureEnabled('passwordSignIn'), false, JSON.stringify(seed));
+    }
+    assert.equal(await setup({ readFails: true }).mod.featureEnabled('passwordSignIn'), false);
+  } finally { console.warn = warn; }
+  assert.equal(await setup({ seed: { runtimeSwitches: { passwordSignIn: { enabled: true } } } }).mod.featureEnabled('passwordSignIn'), true);
+  assert.deepEqual([...setup().mod.BUDGET_STOPPED_FEATURES], ['ai', 'mcp']);
+});

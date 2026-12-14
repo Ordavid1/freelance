@@ -96,6 +96,15 @@ export const operations = {
   'auth.session.read': { auth: { kind: 'public', reason: 'Reports the caller\'s own session cookie (null when signed out).' } },
   'auth.session.destroy': { auth: { kind: 'public', reason: 'Signing out must work for any caller, including an expired or invalid session.' }, errors: SESSION },
 
+  // Email-and-password sign-in (src/app/api/auth/password, behind the 'passwordSignIn' runtime switch: every route answers 404 while it is off).
+  // The two mail-sending routes are public by nature (the caller has no account yet or forgot the password), so each carries a bot check,
+  // a tight per-client-address limit and a per-mailbox mail limit (rate-limit.ts `addressMailLimits`). The reset route is authorised by the one-time code mailed to the account's address.
+  'auth.password.register': { auth: { kind: 'public', reason: 'Creating an account (name and email only; the password is chosen later through the emailed link): the caller has no session yet. Protected by a human check and a per-client-address limit and a per-mailbox mail limit; the answer never reveals whether an address is registered, except the owner-approved Google-merge notice.' }, anonymousLimit: 'auth.register', humanCheck: 'auth_register', errors: SESSION },
+  'auth.password.resetRequest': { auth: { kind: 'public', reason: 'Forgot password: the caller cannot sign in. Protected by a human check and a per-client-address limit and a per-mailbox mail limit; the answer is identical for every address.' }, anonymousLimit: 'auth.resetRequest', humanCheck: 'auth_password_reset', errors: SESSION },
+  'auth.password.reset': { auth: { kind: 'public', reason: 'Setting a new password from the emailed link: authorised by the single-use reset code, redeemed with Identity Platform in the handler. Limited per client address.' }, anonymousLimit: 'auth.resetConfirm', errors: SESSION },
+  'auth.password.updated': { auth: { kind: 'user' }, account: 'any', limit: 'auth.passwordUpdate', errors: { ...SESSION, ...signIn('יש להתחבר.') } },
+  'auth.password.methods': { auth: { kind: 'user' }, account: 'any', errors: signIn('יש להתחבר.') },
+
   'project.list': { auth: { kind: 'optionalUser' }, account: 'any' },
   'project.create': { auth: { kind: 'user' }, account: 'active', limit: 'project.create', errors: signIn('יש להתחבר כדי לפרסם פרויקט.') },
   'project.close': { auth: { kind: 'user' }, account: 'any', errors: signIn('יש להתחבר כדי לסגור פרויקט.') },

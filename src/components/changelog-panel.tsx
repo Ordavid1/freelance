@@ -2,14 +2,14 @@
 
 import { useEffect, useMemo, useRef } from 'react';
 import Link from 'next/link';
-import { CHANGELOG_ENTRIES, CHANGELOG_KIND_LABELS, formatEntryDate, groupEntriesByMonth } from '@/lib/changelog/entries';
+import { CHANGELOG_ENTRIES, CHANGELOG_KIND_LABELS, type ChangelogEntry, formatEntryDate, groupEntriesByMonth } from '@/lib/changelog/entries';
 import styles from './changelog.module.css';
 
-type Props = { open: boolean; onClose: (restoreFocus?: boolean) => void; unservedLinks?: readonly string[] };
+type Props = { open: boolean; onClose: (restoreFocus?: boolean) => void; unservedLinks?: readonly string[]; entries?: readonly ChangelogEntry[] };
 
-export default function ChangelogPanel({ open, onClose, unservedLinks = [] }: Props) {
+export default function ChangelogPanel({ open, onClose, unservedLinks = [], entries = CHANGELOG_ENTRIES }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const months = useMemo(() => groupEntriesByMonth(CHANGELOG_ENTRIES), []);
+  const months = useMemo(() => groupEntriesByMonth(entries), [entries]);
 
   // Phones get a modal bottom sheet with the page scroll locked; desktop gets a non-modal drawer beside the page.
   useEffect(() => {

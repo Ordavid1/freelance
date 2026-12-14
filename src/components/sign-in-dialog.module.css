@@ -1,0 +1,15 @@
+/* In-page sign-in dialog. Selectors carry a second class so no page-level button rule can win over them. */
+.dialog { padding: 0; border: 0; border-radius: 16px; background: #fff; color: #322c48; width: min(420px, calc(100vw - 24px)); max-height: min(90vh, 760px); overflow: hidden; box-shadow: 0 24px 70px #382b5833; overscroll-behavior: contain; }
+.dialog::backdrop { background: #15171966; }
+.sheet { max-height: inherit; max-height: min(90vh, 760px); overflow-y: auto; padding: 20px 22px 22px; }
+.head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.title { margin: 0; font-size: 18px; font-weight: 600; line-height: 1.4; }
+.head .dialogClose { flex: none; min-height: 36px; padding: 0 12px; border: 1px solid #e4deeb; border-radius: 10px; background: #fff; color: #5d5670; font-size: 13px; cursor: pointer; }
+.head .dialogClose:hover { background: #f6f3fa; }
+.head .dialogClose:focus-visible { outline: 2px solid #9073d6; outline-offset: 2px; }
+.sheet :global(.signin-panel-bare) { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+@media (max-width: 600px) {
+  /* Mobile: a full-width sheet anchored to the bottom edge. */
+  .dialog { width: 100%; max-width: 100%; margin: auto 0 0; border-radius: 18px 18px 0 0; max-height: 92vh; }
+  .sheet { max-height: 92vh; padding: 18px 16px calc(22px + env(safe-area-inset-bottom)); }
+}

@@ -1,9 +1,15 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { useViewer } from './viewer-context';
 import { SupportHeaderActions } from './support-chat';
 import { beginGoogleSignIn, trackGoogleSignIn } from '@/lib/analytics';
+import { passwordCopy } from '@/lib/auth/password-copy';
+
+// With email sign-in on, the button opens this dialog (Google, then email); it loads only when needed.
+const loadDialog = () => import('./sign-in-dialog').then((module) => module.SignInDialog);
+const SignInDialog = dynamic(loadDialog);
 
 // Firebase Auth (SDK, gapi and the auth iframe) is only needed when someone signs in, so it
 // loads on sign-in intent (pointer, focus or touch on the button), on the visitor's first sign of
@@ -34,6 +40,7 @@ function AuthControlContent() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [authClient, setAuthClient] = useState<FirebaseAuthClient | null>(null);
+  const [dialogOpen, setDialogOpen] = useState(false);
   const loading = useRef<Promise<void> | null>(null);
   const loadFailed = useRef(false);
   const prepareSignIn = useCallback(() => {
@@ -101,21 +108,24 @@ function AuthControlContent() {
         window.location.reload();
       } catch (cause) {
         await sdk.signOut(auth).catch(() => {});
-        setError(cause instanceof Error ? cause.message : 'ההתחברות עם Google נכשלה.');
+        setError((cause as { code?: unknown } | null)?.code === 'auth/account-exists-with-different-credential' ? passwordCopy.useSignInPage : cause instanceof Error ? cause.message : 'ההתחברות עם Google נכשלה.');
         setBusy(false);
       }
     })();
   }
 
   // While the viewer is unknown the sign-in button is rendered invisibly so the header keeps its size.
+  const passwordEnabled = authClient?.passwordSignInEnabled === true;
   if (viewer.status === 'loading') return <div className="auth-entry auth-pending" aria-hidden="true">
     <button className="auth-control auth-signin" type="button" tabIndex={-1} disabled><GoogleMark /><span>התחברות</span></button>
   </div>;
   if (!viewer.user) return <div className="auth-entry" onPointerEnter={prepareSignIn} onFocus={prepareSignIn} onTouchStart={prepareSignIn} onPointerDown={prepareSignIn}>
-    <button className="auth-control auth-signin" type="button" onClick={signInWithGoogle} disabled={busy} aria-label="התחברות עם Google">
+    {/* With email sign-in on, the button opens the sign-in dialog (Google first, then email); with it off it signs in with Google at once, as before. */}
+    <button className="auth-control auth-signin" type="button" onClick={passwordEnabled ? () => { setError(''); setDialogOpen(true); } : signInWithGoogle} onPointerEnter={passwordEnabled ? () => void loadDialog() : undefined} disabled={busy} aria-label={passwordEnabled ? passwordCopy.header.panelLabel : 'התחברות עם Google'} aria-haspopup={passwordEnabled ? 'dialog' : undefined}>
       <GoogleMark />
       <span>{busy ? 'מתחברים…' : 'התחברות'}</span>
     </button>
+    {passwordEnabled && dialogOpen && <SignInDialog onClose={() => setDialogOpen(false)} />}
     {error && <span className="auth-signin-error" role="alert">{error}</span>}
   </div>;
   return <div className="auth-control"><span>{viewer.user.name || viewer.user.email || 'החשבון שלי'}</span><button onClick={signOut}>יציאה</button></div>;

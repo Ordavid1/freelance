@@ -27,7 +27,7 @@ test('pickSessionCookie prefers the current name and falls back to the legacy co
   assert.deepEqual([...prod.allSessionCookies(jar({ '__Host-fz_session': 'new', fz_session: 'old' }))], ['new', 'old']);
 });
 
-function sessionFixture({ NODE_ENV = 'production', cookies = {}, revoked = new Set(), verified = [], firestoreDown = false } = {}) {
+function sessionFixture({ NODE_ENV = 'production', cookies = {}, revoked = new Set(), verified = [], firestoreDown = false, provider = 'google.com', passwordSignIn = true, switchReads = [] } = {}) {
   const docs = new Map([...revoked].map((id) => [`revokedSessions/${id}`, { createdAt: 1 }]));
   const writes = [];
   const db = { collection: (name) => ({ doc: (id) => ({
@@ -39,7 +39,8 @@ function sessionFixture({ NODE_ENV = 'production', cookies = {}, revoked = new S
     'firebase-admin/firestore': { Timestamp: { now: () => ({ ms: 1 }), fromMillis: (ms) => ({ ms }) } },
     'node:crypto': { createHash },
     '@/lib/db/firestore': { firestore: () => db },
-    '@/lib/auth/firebase-admin': { adminAuth: () => ({ verifySessionCookie: async (value, check) => { verified.push([value, check]); return { uid: 'u1', email: 'a@b.co', exp: 2_000_000_000, firebase: { sign_in_provider: 'google.com' } }; } }) },
+    '@/lib/auth/firebase-admin': { adminAuth: () => ({ verifySessionCookie: async (value, check) => { verified.push([value, check]); return { uid: 'u1', email: 'a@b.co', exp: 2_000_000_000, email_verified: true, firebase: { sign_in_provider: provider } }; } }) },
+    '@/lib/security/runtime-switch': { featureEnabled: async (feature) => { switchReads.push(feature); return feature === 'passwordSignIn' && passwordSignIn; } },
   };
   stubs['./firebase-admin'] = stubs['@/lib/auth/firebase-admin'];
   const env = { NODE_ENV, NEXT_PUBLIC_SITE_URL: 'https://freelance-place.com' };
@@ -56,6 +57,19 @@ test('getCurrentUser accepts the __Host- cookie and, until it expires, the legac
   assert.equal((await legacy.session.getCurrentUser()).uid, 'u1');
   assert.deepEqual(legacy.verified, [['old-cookie', true]]);
   assert.equal(await sessionFixture().session.getCurrentUser(), null);
+});
+
+test('getCurrentUser stops accepting password sessions when the passwordSignIn switch is off; Google sessions never read the switch', async () => {
+  const on = sessionFixture({ cookies: { fz_session: 'c' }, provider: 'password', passwordSignIn: true });
+  assert.equal((await on.session.getCurrentUser()).uid, 'u1');
+  const reads = [];
+  const off = sessionFixture({ cookies: { fz_session: 'c' }, provider: 'password', passwordSignIn: false, switchReads: reads });
+  assert.equal(await off.session.getCurrentUser(), null);
+  assert.deepEqual(reads, ['passwordSignIn']);
+  const googleReads = [];
+  const google = sessionFixture({ cookies: { fz_session: 'c' }, provider: 'google.com', passwordSignIn: false, switchReads: googleReads });
+  assert.equal((await google.session.getCurrentUser()).uid, 'u1');
+  assert.deepEqual(googleReads, []);
 });
 
 test('a denylisted cookie is rejected before any token verification, under either cookie name', async () => {

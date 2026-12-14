@@ -9,5 +9,6 @@ export async function getClientAuth() {
   const publicConfig = await response.json();
   const app = getApps().length ? getApp() : initializeApp(publicConfig);
   const auth = getAuth(app);
-  return { auth, persistence: inMemoryPersistence, googleSignInEnabled: true };
+  // Email-and-password sign-in is on only while the server says so (runtime switch 'passwordSignIn').
+  return { auth, persistence: inMemoryPersistence, googleSignInEnabled: true, passwordSignInEnabled: publicConfig.passwordSignInEnabled === true };
 }

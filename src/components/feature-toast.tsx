@@ -40,6 +40,7 @@ export function FeatureToast() {
   const changelog = useChangelog();
   const panelOpen = changelog?.open ?? false;
   const unservedLinks = changelog?.unservedLinks ?? [];
+  const entries = changelog?.entries ?? CHANGELOG_ENTRIES;
   const openChangelog = changelog?.openPanel;
   const [entry, setEntry] = useState<ChangelogEntry | null>(null);
   const unservedKey = unservedLinks.join('\n');
@@ -47,11 +48,11 @@ export function FeatureToast() {
 
   useEffect(() => {
     if (!enabled) return;
-    const candidate = activeToastEntry(CHANGELOG_ENTRIES, localToday(), readDismissed(), unservedKey ? unservedKey.split('\n') : []);
+    const candidate = activeToastEntry(entries, localToday(), readDismissed(), unservedKey ? unservedKey.split('\n') : []);
     if (!candidate) { setEntry(null); return; }
     const timer = window.setTimeout(() => setEntry(candidate), SHOW_DELAY_MS);
     return () => window.clearTimeout(timer);
-  }, [enabled, unservedKey]);
+  }, [enabled, unservedKey, entries]);
 
   const visible = entry !== null && !panelOpen;
   const entryId = entry?.id;

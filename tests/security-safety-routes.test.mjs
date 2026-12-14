@@ -42,7 +42,7 @@ test('moderator decisions reject missing authority, self changes and unrelated o
 test('moderator claims require verified session, MFA and recent authentication',async()=>{
  for(const [overrides,expected] of [[{},'mod'],[{moderator:false},null],[{auth_time:0},null],[{firebase:{}},null]]){
   const token={uid:'mod',moderator:true,auth_time:Date.now()/1000,firebase:{sign_in_second_factor:'totp'},...overrides};
-  const sessionStubs={'next/headers':{cookies:async()=>({get:()=>({value:'verified-by-stub'})})},'@/lib/auth/firebase-admin':{adminAuth:()=>({verifySessionCookie:async(_value,revoked)=>{assert.equal(revoked,true);return token;}})},'@/lib/auth/session-revocation':{isSessionRevoked:async()=>false}};
+  const sessionStubs={'next/headers':{cookies:async()=>({get:()=>({value:'verified-by-stub'})})},'@/lib/auth/firebase-admin':{adminAuth:()=>({verifySessionCookie:async(_value,revoked)=>{assert.equal(revoked,true);return token;}})},'@/lib/auth/session-revocation':{isSessionRevoked:async()=>false},'@/lib/security/runtime-switch':{featureEnabled:async()=>true}};
   sessionStubs['./firebase-admin']=sessionStubs['@/lib/auth/firebase-admin'];sessionStubs['./session-revocation']=sessionStubs['@/lib/auth/session-revocation'];
   const module=loadModule('src/lib/security/moderator.ts',{stubs:{'@/lib/auth/session':loadModule('src/lib/auth/session.ts',{stubs:sessionStubs})}});
   assert.equal(await module.moderatorUid(),expected);

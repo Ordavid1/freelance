@@ -2,6 +2,8 @@
 // announces, so the list can never describe something that is not deployed. No runtime I/O: safe on client and server.
 // Rules for the copy live in docs/changelog.md. Keep the array ordered newest first.
 
+import type { RuntimeFeature } from '@/lib/security/runtime-switch';
+
 export const CHANGELOG_KINDS = ['new', 'improved', 'fixed'] as const;
 export type ChangelogKind = (typeof CHANGELOG_KINDS)[number];
 
@@ -22,6 +24,11 @@ export type ChangelogEntry = {
   link?: string;
   /** Shows the "you asked, we built" mark. A flag only, never a name. */
   fromSuggestions?: boolean;
+  /**
+   * The entry is hidden (panel, unseen dot, toast) while this runtime switch is off, so it never announces something that is not live.
+   * The server decides (`hiddenChangelogEntryIds` in served.ts); this field is data only, so the module stays free of I/O.
+   */
+  requiresFeature?: RuntimeFeature;
   /** Opts the entry into the site-wide feature toast. Requires `link`. Rules in docs/changelog.md. */
   toast?: ChangelogToast;
 };
@@ -52,6 +59,15 @@ export const CHANGELOG_TOAST_DISMISSED_CAP = 20;
 export const CHANGELOG_KIND_LABELS: Record<ChangelogKind, string> = { new: 'חדש', improved: 'שיפור', fixed: 'תיקון' };
 
 export const CHANGELOG_ENTRIES: readonly ChangelogEntry[] = [
+  {
+    id: 'email-password-sign-in',
+    date: '2026-12-14',
+    kind: 'new',
+    title: { he: 'התחברות גם עם אימייל וסיסמה' },
+    body: { he: 'מעכשיו אפשר להתחבר גם בלי Google: משאירים שם ואימייל, בוחרים סיסמה בקישור שנשלח למייל, ונכנסים. כבר נרשמתם עם Google? אפשר להוסיף סיסמה לאותו חשבון, והפרויקטים וההצעות נשארים במקומם. יש גם "שכחתי סיסמה", ובדף החברות אפשר לראות את דרכי ההתחברות ולשנות סיסמה.' },
+    link: '/signin',
+    requiresFeature: 'passwordSignIn',
+  },
   {
     id: 'ideas-thumbs-up',
     date: '2026-12-04',
@@ -149,6 +165,11 @@ export function isIsoDate(value: string): boolean {
 /** An internal path: one leading slash, no scheme, no protocol-relative or backslash forms. */
 export function isInternalPath(value: string): boolean {
   return /^\/(?![/\\])[^\s\\]*$/.test(value);
+}
+
+/** The entries the viewer may see: every entry except the ones the server reported as hidden (`hiddenChangelogEntryIds`). */
+export function visibleEntries(hiddenIds: readonly string[], entries: readonly ChangelogEntry[] = CHANGELOG_ENTRIES): readonly ChangelogEntry[] {
+  return hiddenIds.length === 0 ? entries : entries.filter((entry) => !hiddenIds.includes(entry.id));
 }
 
 /** Id of the newest entry, or null for an empty list. The list is ordered newest first. */

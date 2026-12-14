@@ -3,6 +3,8 @@ import { cookies } from 'next/headers';
 import { adminAuth } from './firebase-admin';
 import { SESSION_COOKIE, pickSessionCookie } from './session-cookie';
 import { isSessionRevoked } from './session-revocation';
+import { PROVIDER_SWITCH, acceptedSignIn, sessionSignInProvider } from './providers';
+import { featureEnabled } from '@/lib/security/runtime-switch';
 
 export { SESSION_COOKIE };
 const FIVE_DAYS_MS = 5 * 24 * 60 * 60 * 1000;
@@ -45,12 +47,23 @@ export async function verifySession(cookie: string) {
   return adminAuth().verifySessionCookie(cookie, true);
 }
 
+/**
+ * Whether a verified session cookie may be used now: its provider is allowed, its address is verified, and the runtime switch of its
+ * provider (password: `runtimeSwitches/passwordSignIn`) is on. Switch reads are cached per instance (30 s, see runtime-switch.ts) and only
+ * happen for providers that have a switch, so Google sessions cost nothing extra.
+ */
+export async function acceptedSession(token: Parameters<typeof acceptedSignIn>[0]): Promise<boolean> {
+  if (!acceptedSignIn(token)) return false;
+  const feature = PROVIDER_SWITCH[sessionSignInProvider(token)!];
+  return !feature || featureEnabled(feature);
+}
+
 export async function getCurrentUser(): Promise<AuthenticatedUser | null> {
   const value = await readSessionCookie();
   if (!value) return null;
   try {
     const token = await verifySession(value);
-    if (token.firebase?.sign_in_provider !== 'google.com') return null;
+    if (!(await acceptedSession(token))) return null;
     return {
       uid: token.uid,
       email: typeof token.email === 'string' ? token.email : null,

@@ -3,7 +3,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { Resend } from 'resend';
 import { firestore } from '@/lib/db/firestore';
 import { audienceConfig, upsertAudienceContact } from './resend-contact.ts';
-import { deriveName, preferName, type PersonName } from './names.ts';
+import { cleanNamePart, deriveName, preferName, type NameSource, type PersonName } from './names.ts';
 
 // One Firestore document per signed-in Google user, written only by the server. It is the
 // durable home of the separate first and last name (Firebase Auth keeps just a display name)
@@ -31,5 +31,20 @@ export async function recordSignInContact(identity: SignInIdentity): Promise<voi
       : { resendSyncState: 'error', resendSyncError: outcome.code, resendSyncRetryable: outcome.retryable }, { merge: true });
   } catch (error) {
     console.error('Audience sync failed', error instanceof Error ? error.message : 'unknown');
+  }
+}
+
+/**
+ * Remembers the first and last name typed on the password sign-up form, before the account has ever signed in. The first sign-in then
+ * mirrors them to the Resend audience through `recordSignInContact` exactly as Google's separate name fields are. Names only: no email,
+ * nothing is sent to Resend here (a person who never verifies their address must not become a contact). Best effort.
+ */
+export async function seedContactName(uid: string, name: { firstName: unknown; lastName: unknown }): Promise<void> {
+  try {
+    const first = cleanNamePart(name.firstName);
+    if (!first) return;
+    await firestore().collection(AUDIENCE_COLLECTION).doc(uid).set({ firstName: first, lastName: cleanNamePart(name.lastName), nameSource: 'sign-up-form' satisfies NameSource, createdAt: FieldValue.serverTimestamp() }, { merge: true });
+  } catch (error) {
+    console.error('Audience name seed failed', error instanceof Error ? error.message : 'unknown');
   }
 }

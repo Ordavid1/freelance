@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
+import { SignInLink } from './sign-in-link';
 import type { FeedbackIdea, FeedbackIdeasResponse, FeedbackVoteResponse } from '@/lib/feedback/shared';
 import styles from './feedback-ideas.module.css';
 
@@ -118,7 +118,7 @@ export default function FeedbackIdeas({ onSuggest, onBack, onUnavailable, announ
               <span dir="ltr" className={styles.count}>{idea.votes.toLocaleString('he-IL')}</span>
             </button>
           </div>
-          {!signedIn && guestNote === idea.id && <p className={styles.note}>{GUEST_NOTE} <Link href="/signin">התחברות</Link></p>}
+          {!signedIn && guestNote === idea.id && <p className={styles.note}>{GUEST_NOTE} <SignInLink>התחברות</SignInLink></p>}
         </li>)}
       </ul>
     </div>

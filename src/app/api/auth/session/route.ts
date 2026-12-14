@@ -2,11 +2,13 @@ import { timingSafeEqual } from 'node:crypto';
 import { cookies } from 'next/headers';
 import { after, NextResponse } from 'next/server';
 import { adminAuth } from '@/lib/auth/firebase-admin';
-import { FIVE_DAYS_MS, SESSION_COOKIE, sessionCookieOptions, isSameOrigin, readSessionCookie, verifySession } from '@/lib/auth/session';
+import { FIVE_DAYS_MS, SESSION_COOKIE, acceptedSession, sessionCookieOptions, isSameOrigin, readSessionCookie, verifySession } from '@/lib/auth/session';
 import { LEGACY_SESSION_COOKIE, SESSION_COOKIE_NAMES, allSessionCookies } from '@/lib/auth/session-cookie';
 import { revokeSessionCookie } from '@/lib/auth/session-revocation';
 import { readJsonBody } from '@/lib/security/request-body';
 import { recordSignInContact } from '@/lib/audience/signin-sync';
+import { PROVIDER_SWITCH, acceptedSignIn, sessionSignInProvider } from '@/lib/auth/providers';
+import { featureEnabled } from '@/lib/security/runtime-switch';
 
 import { SUPPORT_COOKIE } from '@/lib/support/shared';
 import { route } from '@/lib/security/policy';
@@ -36,14 +38,19 @@ export const POST = route('auth.session.create', {}, async ({ request }) => {
 
   try {
     const decoded = await adminAuth().verifyIdToken(body.idToken, true);
-    if (decoded.firebase?.sign_in_provider !== 'google.com') return NextResponse.json({ error: 'יש להתחבר באמצעות Google.' }, { status: 401 });
-    if (!decoded.email_verified || Date.now() / 1000 - decoded.auth_time > 5 * 60) {
+    const provider = sessionSignInProvider(decoded);
+    if (!provider) return NextResponse.json({ error: 'שיטת ההתחברות אינה נתמכת.' }, { status: 401 });
+    // A provider behind a runtime switch (password) can only open a session while its switch is on.
+    const feature = PROVIDER_SWITCH[provider];
+    if (feature && !(await featureEnabled(feature))) return NextResponse.json({ error: 'שיטת ההתחברות אינה נתמכת.' }, { status: 401 });
+    // Every provider needs a verified address, and the sign-in must be fresh.
+    if (!acceptedSignIn(decoded) || Date.now() / 1000 - decoded.auth_time > 5 * 60) {
       return NextResponse.json({ error: 'Verify your email and sign in again.' }, { status: 401 });
     }
     const session = await adminAuth().createSessionCookie(body.idToken, { expiresIn: FIVE_DAYS_MS });
-    // Mirror the verified identity into the Resend audience after the response is sent. The name
-    // parts come from the signed-in person's own Google profile; they only fill a greeting and are
-    // sanitised and length-limited, never used for access decisions.
+    // Mirror the verified identity into the Resend audience after the response is sent. The name parts come from the signed-in person's
+    // own Google profile, or (password accounts) from the names typed on the sign-up form, which register stored beside the contact;
+    // they only fill a greeting and are sanitised and length-limited, never used for access decisions.
     const profile = body.profile && typeof body.profile === 'object' ? body.profile as Record<string, unknown> : {};
     if (typeof decoded.email === 'string') {
       const identity = { uid: decoded.uid, email: decoded.email, displayName: typeof decoded.name === 'string' ? decoded.name : null, givenName: profile.givenName, familyName: profile.familyName };
@@ -65,7 +72,7 @@ export const GET = route('auth.session.read', {}, async () => {
   if (!value) return NextResponse.json({ user: null }, { headers: { 'Cache-Control': 'no-store' } });
   try {
     const token = await verifySession(value);
-    if (token.firebase?.sign_in_provider !== 'google.com') return NextResponse.json({ user: null }, { headers: { 'Cache-Control': 'no-store' } });
+    if (!(await acceptedSession(token))) return NextResponse.json({ user: null }, { headers: { 'Cache-Control': 'no-store' } });
     return NextResponse.json({ user: {
       uid: token.uid,
       email: typeof token.email === 'string' ? token.email : null,

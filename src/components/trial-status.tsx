@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import { SignInLink } from './sign-in-link';
 import dynamic from 'next/dynamic';
 import { useEffect, useState, type ReactNode } from 'react';
 import type { MembershipAccess } from '@/lib/membership/state';
@@ -45,7 +46,7 @@ export function TrialStatus({ onSetup, full = false }: { onSetup?: () => void; f
   if (!full && dismissed && access?.state === 'preview') return null;
   // Nothing is announced while the viewer is unknown. The full view keeps its space so the page does not jump.
   if (state === 'loading') return full ? <div className="trial-status-pending" aria-hidden="true" /> : null;
-  if (state === 'signed-out') return full ? <section className="trial-status"><h2>חודשיים להתחיל משהו טוב.</h2><p>מקימים פרופיל בקלות ומקבלים הגשת הצעות בחינם לחודשיים. לאחר מכן ₪19.99 לחודש.</p><Link href="/signin">כניסה והקמת פרופיל</Link></section> : null;
+  if (state === 'signed-out') return full ? <section className="trial-status"><h2>חודשיים להתחיל משהו טוב.</h2><p>מקימים פרופיל בקלות ומקבלים הגשת הצעות בחינם לחודשיים. לאחר מכן ₪19.99 לחודש.</p><SignInLink>כניסה והקמת פרופיל</SignInLink></section> : null;
   if (state === 'error' || !access) return <p role="alert">לא ניתן לטעון את מצב החברות. נסו לרענן את העמוד.</p>;
   if (mode === 'publisher') return full ? <><section className="trial-status"><h2>פרסום פרויקטים בחינם, תמיד.</h2><p>אפשר לפרסם פרויקטים, לקבל הצעות ולנהל שיחות ללא מנוי וללא מגבלת ניסיון. החברות בתשלום מיועדת להגשת הצעות כפרילנסר/ית בלבד, והיא לא משפיעה על פרסום פרויקטים.</p></section><BillingPanel/></> : null;
   if (access.state === 'legacy') return full ? <section className="trial-status"><h2>הגישה שלך פעילה.</h2><p>החשבון שלך ממשיך לפעול בתנאים הקיימים. אין חיוב פעיל.</p><p>מחיר החברות החדשה: ₪19.99 לחודש.</p></section> : null;
@@ -59,7 +60,7 @@ export function TrialStatus({ onSetup, full = false }: { onSetup?: () => void; f
 export function MemberGate({ children }: { children: ReactNode }) {
   const { access, state } = useMembership();
   if (state === 'loading') return <p role="status">בודקים גישה…</p>;
-  if (state === 'signed-out') return <p className="trial-status">כדי להתחיל, <Link href="/signin">נכנסים לחשבון</Link> ומקימים פרופיל בקלות.</p>;
+  if (state === 'signed-out') return <p className="trial-status">כדי להתחיל, <SignInLink>נכנסים לחשבון</SignInLink> ומקימים פרופיל בקלות.</p>;
   if (state === 'error') return <p role="alert">לא ניתן לבדוק גישה כרגע. נסו לרענן את העמוד.</p>;
   if (!access?.canUseMarketplace) return <TrialStatus full />;
   return <>{children}</>;
