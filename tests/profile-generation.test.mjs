@@ -17,6 +17,7 @@ function load(path, stubs = {}) {
   }).outputText, { module, exports: module.exports, URL, File, Buffer, console: stubs.__console || console, process: { env: { GOOGLE_CLOUD_PROJECT: 'test-project' } }, require(name) {
     if (name === '@/lib/security/request-body') return loadModule('src/lib/security/request-body.ts');
     if (name === '@/lib/security/rate-limit') return { enforceActionLimit: async () => null };
+    if (name === '@/lib/vertex-incomplete') return loadModule('src/lib/vertex-incomplete.ts');
     if (name === 'server-only') return {};
     if (name === '@/lib/security/policy') return loadPolicy({ '@/lib/auth/session': stubs['@/lib/auth/session'] });
     if (name === '@/lib/security/runtime-switch') return { featureEnabled: async () => true };

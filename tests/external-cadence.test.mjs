@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DUE_SLACK_MS, MAX_POLL_MINUTES, effectivePollMinutes, isValidPollMinutes, nextDueAfterPull, staleAfterMs } from '../src/lib/external/cadence.ts';
+import { DUE_SLACK_MS, cadenceAnchor, MAX_POLL_MINUTES, effectivePollMinutes, isValidPollMinutes, nextDueAfterPull, staleAfterMs } from '../src/lib/external/cadence.ts';
 
 const LICENCE = { minIntervalMinutes: 60 };
 const MIN = 60_000;
@@ -34,4 +34,17 @@ test('nextDueAfterPull: the floor at the default, cadence minus slack above it, 
   assert.equal(nextDueAfterPull(t, LICENCE, { pollEveryMinutes: 65 }), t + 60 * MIN);
   assert.equal(nextDueAfterPull(t, LICENCE, { pollEveryMinutes: 66 }), t + 61 * MIN);
   assert.ok(DUE_SLACK_MS < 10 * MIN, 'the slack must stay below the Scheduler tick');
+});
+
+test('cadenceAnchor: a run due by the cadence anchors at its own start, a retry keeps the stored anchor', () => {
+  const t = 1_000_000_000;
+  const daily = { pollEveryMinutes: 1440 };
+  assert.equal(cadenceAnchor(t, LICENCE, daily), t, 'no anchor stored');
+  assert.equal(cadenceAnchor(t + 60 * MIN, LICENCE, { ...daily, cadenceAnchorAt: t }), t, 'a retry an hour later');
+  assert.equal(cadenceAnchor(t + 1434 * MIN, LICENCE, { ...daily, cadenceAnchorAt: t }), t, 'just before the cadence is due');
+  assert.equal(cadenceAnchor(t + 1435 * MIN, LICENCE, { ...daily, cadenceAnchorAt: t }), t + 1435 * MIN, 'the next daily run re-anchors');
+  assert.equal(cadenceAnchor(t + 3000 * MIN, LICENCE, { ...daily, cadenceAnchorAt: t }), t + 3000 * MIN, 'anchor + cadence long past: own start');
+  assert.equal(cadenceAnchor(t, LICENCE, { ...daily, cadenceAnchorAt: t + MIN }), t, 'an anchor in the future is ignored');
+  assert.equal(cadenceAnchor(t + 60 * MIN, LICENCE, { cadenceAnchorAt: t }), t + 60 * MIN, 'at the floor every run is cadence-due');
+  assert.equal(cadenceAnchor(t, LICENCE, null), t);
 });

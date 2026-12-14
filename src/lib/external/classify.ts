@@ -7,6 +7,12 @@ import type { ExternalCandidate } from './types.ts';
 
 export const EXTERNAL_CLASSIFY_PROMPT_VERSION = 'external-classify-v2';
 export const CLASSIFY_TIMEOUT_MS = 45_000;
+/**
+ * Output cap for one classify call. For thinking models this cap bounds the hidden reasoning PLUS the
+ * answer, not just the JSON (about 30 to 75 tokens). Measured 14 Dec 2026: unclear listings reason 800 to 1,500 tokens, so
+ * 1,024 ended them with MAX_TOKENS. 4,096 matches generateWithVertex's default.
+ */
+export const CLASSIFY_MAX_OUTPUT_TOKENS = 4096;
 
 export const CLASSIFY_KINDS = ['freelance', 'contract', 'project', 'part_time', 'employee', 'other'] as const;
 export const CLASSIFY_MARKETS = ['israel', 'abroad', 'unclear'] as const;
@@ -34,7 +40,7 @@ export type ClassifyGenerate = (prompt: string, options: {
   onDiagnostics?: (diagnostics: { modelVersion?: string; inputTokens?: number; outputTokens?: number; thoughtTokens?: number; totalTokens?: number }) => void;
 }) => Promise<unknown>;
 
-export type ClassifyFailure = 'unavailable' | 'invalid' | 'error' | 'timeout';
+export type ClassifyFailure = 'unavailable' | 'invalid' | 'error' | 'timeout' | 'truncated';
 export type ClassifyOutcome =
   | { ok: true; classification: ExternalClassification; promptVersion: string; model: string; tokens?: { input?: number; output?: number; total?: number } }
   | { ok: false; reason: ClassifyFailure };
@@ -132,6 +138,16 @@ export const CLASSIFY_SYSTEM_INSTRUCTION = SYSTEM_INSTRUCTION;
 class Timeout extends Error {}
 
 /**
+ * True for a VertexIncompleteError that stopped at the token cap. Duck-typed (name or a finishReason property) because
+ * src/lib/ai.ts is server-only and must not be imported here, and so an injected `generate` can produce it.
+ */
+export function isTruncation(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const { name, finishReason } = error as { name?: unknown; finishReason?: unknown };
+  return finishReason === 'MAX_TOKENS' && (name === 'VertexIncompleteError' || error instanceof Error);
+}
+
+/**
  * Never throws: a throw, a timeout or an answer that is not exactly the schema is `ok: false`, and the caller keeps the
  * listing unclassified. `model` is the caller's run-time fallback (VERTEX_MODEL_ID); the model version the provider reports wins.
  */
@@ -146,7 +162,7 @@ export async function classifyListing(
     const call = options.generate(buildPrompt(candidate), {
       systemInstruction: SYSTEM_INSTRUCTION,
       responseJsonSchema: CLASSIFY_RESPONSE_SCHEMA,
-      maxOutputTokens: 1024,
+      maxOutputTokens: CLASSIFY_MAX_OUTPUT_TOKENS,
       onDiagnostics: (diagnostics) => {
         modelVersion = diagnostics?.modelVersion;
         tokens = { input: diagnostics?.inputTokens, output: diagnostics?.outputTokens, total: diagnostics?.totalTokens };
@@ -163,7 +179,7 @@ export async function classifyListing(
     if (!classification) return { ok: false, reason: 'invalid' };
     return { ok: true, classification, promptVersion: options.promptVersion, model: modelVersion || options.model, ...(tokens ? { tokens } : {}) };
   } catch (error) {
-    return { ok: false, reason: error instanceof Timeout ? 'timeout' : 'error' };
+    return { ok: false, reason: error instanceof Timeout ? 'timeout' : isTruncation(error) ? 'truncated' : 'error' };
   } finally {
     cancel();
   }

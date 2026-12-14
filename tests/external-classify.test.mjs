@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import {
-  buildPrompt, classifyListing, CLASSIFY_CATEGORIES, CLASSIFY_FLAGS, CLASSIFY_RESPONSE_SCHEMA, EXTERNAL_CLASSIFY_PROMPT_VERSION,
+  buildPrompt, classifyListing, CLASSIFY_MAX_OUTPUT_TOKENS, CLASSIFY_CATEGORIES, CLASSIFY_FLAGS, CLASSIFY_RESPONSE_SCHEMA, EXTERNAL_CLASSIFY_PROMPT_VERSION,
 } from '../src/lib/external/classify.ts';
 import { evaluate, meetsThresholds, MARKET_ACCURACY_THRESHOLD, PRECISION_THRESHOLD } from '../src/lib/external/eval.ts';
 
@@ -247,4 +247,21 @@ test('server wiring: the guards run again for every listing, so the budget ends 
   assert.deepEqual(await classify(sample.candidate), unavailable);
   assert.equal(calls.generate, 1);
   assert.equal(calls.ai, 3);
+});
+
+test('the classify output cap is the named 4096 constant and reaches the model call', async () => {
+  assert.equal(CLASSIFY_MAX_OUTPUT_TOKENS, 4096);
+  let asked;
+  await run(async (_prompt, options) => { asked = options.maxOutputTokens; return good; });
+  assert.equal(asked, 4096);
+});
+
+test('a MAX_TOKENS stop is `truncated` (by class name or by property), other errors stay `error`', async () => {
+  class VertexIncompleteError extends Error {
+    constructor(finishReason) { super('Vertex AI did not complete the response'); this.name = 'VertexIncompleteError'; this.finishReason = finishReason; }
+  }
+  assert.deepEqual(await run(async () => { throw new VertexIncompleteError('MAX_TOKENS'); }), { ok: false, reason: 'truncated' });
+  assert.deepEqual(await run(async () => { throw Object.assign(new Error('x'), { finishReason: 'MAX_TOKENS' }); }), { ok: false, reason: 'truncated' });
+  assert.deepEqual(await run(async () => { throw new VertexIncompleteError('SAFETY'); }), { ok: false, reason: 'error' });
+  assert.deepEqual(await run(async () => { throw new Error('MAX_TOKENS'); }), { ok: false, reason: 'error' });
 });

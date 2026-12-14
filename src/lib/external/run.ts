@@ -10,7 +10,7 @@ import {
 } from './store.ts';
 import type { StoredClassification, StoredListing, StoredSource } from './store.ts';
 import type { ClassifyOutcome } from './classify.ts';
-import { nextDueAfterPull } from './cadence.ts';
+import { cadenceAnchor, nextDueAfterPull } from './cadence.ts';
 import { planExpiry } from './expiry.ts';
 import { normaliseListing } from './normalise.ts';
 import { createSeenSet, prefilter } from './prefilter.ts';
@@ -68,6 +68,8 @@ export type RunSummary = {
   deferred: number;
   /** Listings left held as `unclassified` with model attempts still left: work a later run finishes. */
   unclassified: number;
+  /** Failed classify calls per reason (`truncated`, `error`, `timeout`, `invalid`, ...), for the `external_classify_failed` log line. */
+  classifyReasons: Record<string, number>;
   /** Listings whose processing threw (a Firestore failure on one item): their change was not applied, so a later run must redo them. */
   itemFailures: number;
   published: number;
@@ -90,7 +92,7 @@ const PROFILES: Record<string, SourceProfile> = {
 function emptySummary(sourceId: string): RunSummary {
   return {
     sourceId, status: 'skipped', ok: true, durationMs: 0, pulled: 0, candidates: 0, malformed: 0, duplicates: 0, unchanged: 0,
-    modelCalls: 0, classified: 0, deferred: 0, unclassified: 0, itemFailures: 0, published: 0, held: 0, rejected: 0, expired: 0, errors: 0, swept: 0, skipped: 0,
+    modelCalls: 0, classifyReasons: {}, classified: 0, deferred: 0, unclassified: 0, itemFailures: 0, published: 0, held: 0, rejected: 0, expired: 0, errors: 0, swept: 0, skipped: 0,
   };
 }
 
@@ -213,7 +215,9 @@ async function runLeased(adapter: SourceAdapter, profile: SourceProfile, source:
   // The licence floor: the failure backoff, the suspicious-shrink retry and unfinished work all retry at the floor, even
   // when the source's cadence is a day. Only a clean complete pull is scheduled by the cadence (`nextDueAfterPull`).
   const intervalMs = adapter.licence.minIntervalMinutes * 60_000;
-  const sourcePatch: Record<string, unknown> = { licenceCheckedOn: adapter.licence.checkedOn, surfaces: adapter.licence.surfaces };
+  // The anchor of the daily time: this run's start when it is due by the cadence, the stored one when it is a retry.
+  const anchorAt = cadenceAnchor(startedAt, adapter.licence, source);
+  const sourcePatch: Record<string, unknown> = { licenceCheckedOn: adapter.licence.checkedOn, surfaces: adapter.licence.surfaces, cadenceAnchorAt: anchorAt };
   let tokens: { input: number; output: number } | null = null;
   // The current state of every stored listing of this source, kept up to date as we write.
   const current = new Map<string, StoredListing>();
@@ -287,9 +291,10 @@ async function runLeased(adapter: SourceAdapter, profile: SourceProfile, source:
         sourcePatch.lastCompleteCount = pull.ids.size;
       }
       sourcePatch.failures = 0;
-      // From the run start, so the cadence does not drift by the run time. A shrink and unfinished work retry at the floor.
+      // From the anchor (the start of the last cadence-due run), so neither the run time nor a retry moves the daily time. A shrink and unfinished work retry at the floor.
       const retryAtFloor = plan.reason === 'suspicious-shrink' || summary.deferred > 0 || summary.unclassified > 0 || summary.itemFailures > 0;
-      sourcePatch.nextDueAt = retryAtFloor ? startedAt + intervalMs : nextDueAfterPull(startedAt, adapter.licence, source);
+      // Never sooner than the licence floor after this run, even when a late retry sits close to the anchored time.
+      sourcePatch.nextDueAt = retryAtFloor ? startedAt + intervalMs : Math.max(startedAt + intervalMs, nextDueAfterPull(anchorAt, adapter.licence, source));
     }
 
     // 5b. age, on every run
@@ -502,7 +507,7 @@ async function processPull(args: ProcessArgs): Promise<{ input: number; output: 
         if (outcome.ok) {
           summary.classified += 1;
           if (outcome.tokens) { sawTokens = true; tokens.input += outcome.tokens.input ?? 0; tokens.output += outcome.tokens.output ?? 0; }
-        } else summary.errors += 1;
+        } else { summary.errors += 1; summary.classifyReasons[outcome.reason] = (summary.classifyReasons[outcome.reason] ?? 0) + 1; }
         await finish(w, outcome);
       } catch (error) {
         summary.errors += 1; summary.itemFailures += 1;
@@ -512,7 +517,7 @@ async function processPull(args: ProcessArgs): Promise<{ input: number; output: 
   };
   await Promise.all(Array.from({ length: MAX_PARALLEL_CLASSIFY }, () => worker()));
   if (summary.modelCalls > summary.classified) {
-    deps.log({ severity: 'WARNING', event: 'external_classify_failed', sourceId, failed: summary.modelCalls - summary.classified, calls: summary.modelCalls });
+    deps.log({ severity: 'WARNING', event: 'external_classify_failed', sourceId, failed: summary.modelCalls - summary.classified, calls: summary.modelCalls, reasons: summary.classifyReasons });
   }
   for (const w of work.slice(next)) {
     try { await finish(w, 'deferred'); summary.deferred += 1; } catch (error) {
