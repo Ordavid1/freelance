@@ -65,42 +65,57 @@
   box-shadow: 0 8px 28px #20243808;
 }
 
+/* One slim row: back link, name with the project title beside it, and the block control. */
 .chat-thread-header {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 4px 18px;
+  gap: 4px 14px;
   flex: 0 0 auto;
-  padding: 14px 20px;
+  padding: 9px 16px;
   border-bottom: 1px solid #edf0ea;
 }
 
 .chat-thread-header .back-to-chat {
   justify-self: start;
-  grid-column: 1 / -1;
-  padding: 0 0 4px;
+  padding: 0;
   border: 0;
   background: transparent;
   color: var(--pine);
   font: inherit;
+  font-size: 13px;
+  white-space: nowrap;
   cursor: pointer;
 }
 
+.chat-thread-header .back-to-chat .back-label {
+  display: inline;
+  margin: 0;
+  font-size: inherit;
+}
+
 .chat-thread-title {
+  display: flex;
+  align-items: baseline;
+  gap: 4px 10px;
   min-width: 0;
 }
 
 .chat-thread-title h2 {
+  flex: 0 1 auto;
   overflow: hidden;
   margin: 0;
-  font-size: 17px;
+  font-size: 15px;
   line-height: 1.4;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .chat-thread-title p {
+  flex: 1 1 0;
+  min-width: 0;
   overflow: hidden;
-  margin: 3px 0 0;
+  margin: 0;
   color: #758078;
   font-size: 12px;
   text-overflow: ellipsis;
@@ -415,21 +430,24 @@
   }
 
   .chat-thread-header {
-    grid-template-columns: minmax(0, 1fr) auto;
     gap: 2px 9px;
-    padding: 10px 13px;
+    padding: 7px 12px;
   }
 
   .chat-thread-header .back-to-chat {
-    font-size: 12px;
+    padding: 6px 4px;
+    font-size: 16px;
+  }
+
+  .chat-thread-header .back-to-chat .back-label {
+    display: none;
   }
 
   .chat-thread-title h2 {
-    font-size: 15px;
+    font-size: 14px;
   }
 
   .chat-thread-title p {
-    max-width: 58vw;
     font-size: 11px;
   }
 
@@ -521,10 +539,17 @@
 .live-analysis{container-type:inline-size}
 @container(max-width:550px){.live-analysis .compatibility-graphs{grid-template-columns:1fr}}
 
-/* The live workspace panel owns vertical scrolling. Do not trap wheel/touch
-   gestures in an unconstrained nested chat scroller. */
-.personal .studio-inbox.has-active-thread{flex:none;overflow:visible}
-.personal .studio-inbox.has-active-thread .chat-messages{flex:none;overflow:visible;overscroll-behavior:auto}
+/* An open thread is confined to the personal panel: the header and the compose box stay in view and only the
+   message list scrolls, without a visible scrollbar. Wide layouts fill the panel's height; stacked (phone)
+   layouts use a bounded height so the box never grows with the length of the conversation. */
+.personal .studio-inbox.has-active-thread{flex:none;height:clamp(420px,74svh,700px);min-height:0;overflow:hidden}
+.personal .studio-inbox.has-active-thread .chat-messages{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none}
+.personal .studio-inbox.has-active-thread .chat-messages::-webkit-scrollbar{display:none;width:0;height:0}
+@media(min-width:761px){
+  .personal .panel-view:has(.studio-inbox.has-active-thread){display:flex;flex-direction:column;overflow:hidden}
+  .personal .panel-view:has(.studio-inbox.has-active-thread)>.mail-notifications{flex:none}
+  .personal .studio-inbox.has-active-thread{flex:1 1 auto;height:auto}
+}
 
 .compatibility-analysis.live-analysis{padding:16px;margin:10px 0 14px;border-radius:18px}
 .live-analysis .compatibility-graphs{gap:12px;margin:14px 0}
