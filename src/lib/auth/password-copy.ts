@@ -83,7 +83,7 @@ export const passwordCopy = {
     changedOthersNotEnded: 'הסיסמה שונתה, אך לא הצלחנו לנתק את שאר ההתחברויות. ייתכן שמכשירים אחרים עדיין מחוברים. כדי לנתק אותם, שנו את הסיסמה שוב.',
     reauthFailed: 'האישור מחדש נכשל. בדקו את הסיסמה הנוכחית ונסו שוב.',
   },
-  // The header entry opens this panel when the switch is on.
+  // The header entry opens the sign-in dialog when the switch is on.
   header: { open: 'התחברות', close: 'סגירה', panelLabel: 'התחברות או יצירת חשבון' },
 } as const;
 

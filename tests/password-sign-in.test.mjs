@@ -634,7 +634,7 @@ test('the sign-up form has no password field; the set-password step shows the ru
 test('the approved email-and-password legal wording is shown only while the switch is on, the old wording otherwise', () => {
   const privacy = readFileSync('src/app/privacy/page.tsx', 'utf8');
   const terms = readFileSync('src/app/terms/page.tsx', 'utf8');
-  const form = readFileSync('src/components/sign-in-form.tsx', 'utf8');
+  const form = readFileSync('src/components/sign-in-options.tsx', 'utf8');
   for (const [source, pairs] of [
     [privacy, [
       ['הסיסמה נשמרת בשירות האימות של Google (Identity Platform) בצורה מגובבת (hash) ואינה נשמרת אצלנו. בקביעת סיסמה דרך קישור איפוס היא עוברת דרך שרתי השירות רק לבדיקת כללי הסיסמה.', 'סיסמה נמסרת ישירות לשירות האימות של Google.'],
@@ -657,4 +657,58 @@ test('the approved email-and-password legal wording is shown only while the swit
     assert.match(source, /passwordOn = await featureEnabled\('passwordSignIn'\)/);
     assert.match(source, /export const dynamic = 'force-dynamic'/);
   }
+});
+
+// ---------- in-page sign-in dialog (Or, 14-12-26): no redirect; the switch decides dialog or direct Google ----------
+test('/signin and the dialog share one sign-in options component', () => {
+  const read = (path) => readFileSync(path, 'utf8');
+  const page = read('src/components/sign-in-form.tsx');
+  const dialog = read('src/components/sign-in-dialog.tsx');
+  assert.match(page, /<SignInOptions onSignedIn=\{goNext\}/);
+  assert.match(page, /window\.location\.assign\(safeNextPath\(next\)\)/, 'the page still follows next=');
+  assert.match(dialog, /<SignInOptions onSignedIn=\{\(\) => window\.location\.reload\(\)\}/, 'the dialog stays on the page and reloads it');
+  assert.doesNotMatch(dialog, /location\.(assign|href)|router\.push/);
+  const options = read('src/components/sign-in-options.tsx');
+  assert.match(options, /המשך עם Google/);
+  assert.ok(options.indexOf('המשך עם Google') < options.indexOf('<PasswordAuth'), 'Google first, then email');
+  assert.match(options, /dynamic\(\(\) => import\('\.\/password-auth'\)/, 'the email form is lazy-loaded');
+  assert.match(options, /legal-inline-notice/, 'the legal note is part of the shared content');
+});
+
+test('the dialog is a native modal <dialog> with label, backdrop close, portal and mobile sheet', () => {
+  const dialog = readFileSync('src/components/sign-in-dialog.tsx', 'utf8');
+  assert.match(dialog, /<dialog /);
+  assert.match(dialog, /showModal\(\)/);
+  assert.match(dialog, /aria-labelledby=\{titleId\}/);
+  assert.match(dialog, /dir="rtl"/);
+  assert.match(dialog, /event\.target === event\.currentTarget\) onClose\(\)/, 'backdrop click closes');
+  assert.match(dialog, /onClose=\{onClose\}/, 'Esc (the native close event) closes');
+  assert.match(dialog, /createPortal\(/, 'rendered on <body>, clear of page-level button rules');
+  assert.doesNotMatch(dialog, /style=\{/, 'no inline styles (CSP)');
+  const css = readFileSync('src/components/sign-in-dialog.module.css', 'utf8');
+  assert.match(css, /@media \(max-width: 600px\)[\s\S]*width: 100%;[\s\S]*margin: auto 0 0/, 'full-width bottom sheet on mobile');
+  assert.match(css, /\.head \.dialogClose/, 'button rules carry a second class');
+});
+
+test('the header button opens the dialog only while the switch is on, otherwise it fires the Google popup directly', () => {
+  const header = readFileSync('src/components/auth-control.tsx', 'utf8');
+  assert.match(header, /onClick=\{passwordEnabled \? \(\) => \{ setError\(''\); setDialogOpen\(true\); \} : signInWithGoogle\}/);
+  assert.match(header, /const passwordEnabled = authClient\?\.passwordSignInEnabled === true/);
+  assert.match(header, /\{passwordEnabled && dialogOpen && <SignInDialog /);
+  assert.doesNotMatch(header, /PasswordAuth|passwordStyles|role="dialog"/, 'the small header panel is gone');
+  assert.match(header, /sdk\.signInWithPopup\(auth, new sdk\.GoogleAuthProvider\(\)\)/, 'the direct Google popup is unchanged');
+  assert.match(header, /<GoogleMark \/>/, 'same Google logo');
+});
+
+test('in-page /signin links open the dialog only when the switch is on and fall back to the link', () => {
+  const link = readFileSync('src/components/sign-in-link.tsx', 'utf8');
+  assert.match(link, /if \(await passwordSignInAvailable\(\)\) setOpen\(true\);\s*else window\.location\.assign\(href\)/);
+  assert.match(link, /event\.metaKey \|\| event\.ctrlKey/, 'modified clicks keep the normal link behaviour');
+  for (const file of ['trial-status', 'studio-tools', 'feedback-ideas', 'workspace-home', 'discovery/public-content']) {
+    const source = readFileSync(`src/components/${file}.tsx`, 'utf8');
+    assert.match(source, /<SignInLink/, file);
+    assert.doesNotMatch(source, /<Link[^>]*href="\/signin"/, file);
+  }
+  const client = readFileSync('src/lib/auth/password-switch-client.ts', 'utf8');
+  assert.match(client, /passwordSignInEnabled === true/);
 });

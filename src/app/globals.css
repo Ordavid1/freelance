@@ -65,3 +65,4 @@ html::-webkit-scrollbar, body::-webkit-scrollbar, body *::-webkit-scrollbar {
 .mail-collapse[data-open="true"] .mail-collapse-inner{visibility:visible;transition-delay:0s;padding:3px;margin:-3px}
 @media(prefers-reduced-motion:reduce){.mail-collapse,.mail-collapse-inner,.mail-toggle-chevron{transition:none}}
 @media(max-width:600px){.mail-toggle{gap:8px}.mail-toggle-title{font-size:14px}}
+.signin-email-pending{min-height:260px}.signin-panel-bare{padding:0;border:0;border-radius:0;background:none;box-shadow:none}

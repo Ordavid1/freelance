@@ -85,8 +85,8 @@ test('both Google sign-in paths report the result before leaving the page', () =
   const header = source('src/components/auth-control.tsx');
   assert.match(header, /beginGoogleSignIn\(credential\.user\.uid, additional\?\.isNewUser === true\)/);
   assert.match(header, /await trackGoogleSignIn\(isNewUser, credential\.user\.uid\);\s*window\.location\.reload\(\);/);
-  const form = source('src/components/sign-in-form.tsx');
-  assert.match(form, /await trackGoogleSignIn\(isNewUser, authUser\.uid\);[\s\S]*window\.location\.assign\(safeNextPath\(next\)\)/);
+  const form = source('src/components/sign-in-options.tsx');
+  assert.match(form, /await trackGoogleSignIn\(isNewUser, authUser\.uid\);[\s\S]*onSignedIn\(\)/);
   assert.match(form, /beginGoogleSignIn\(credential\.user\.uid, getAdditionalUserInfo\(credential\)\?\.isNewUser === true\)/);
 });
 

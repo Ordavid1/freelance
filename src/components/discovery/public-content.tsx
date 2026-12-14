@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import Image from 'next/image';
+import { SignInLink } from '@/components/sign-in-link';
 import type { Project } from '@/lib/data';
 import { categories, type Question } from '@/lib/seo/content';
 import { projectPath } from '@/lib/seo/listing';
@@ -15,7 +16,7 @@ export function DiscoveryLinks() {
 }
 // `signInHref` lets a page send the visitor back to itself after signing in (see signInHref in lib/auth/safe-next.ts).
 export function PublicHeader({ signInHref = '/signin' }: { signInHref?: string }) {
-  return <header className="discovery-header"><Link href="/" aria-label="Freelance Place — דף הבית"><Image src="/freelance-place-logo.svg" width={52} height={52} alt="Freelance Place" /></Link><span lang="en" dir="ltr">Freelance Place</span><SupportHeaderActions><Link href={signInHref}>כניסה לחשבון</Link></SupportHeaderActions></header>;
+  return <header className="discovery-header"><Link href="/" aria-label="Freelance Place — דף הבית"><Image src="/freelance-place-logo.svg" width={52} height={52} alt="Freelance Place" /></Link><span lang="en" dir="ltr">Freelance Place</span><SupportHeaderActions><SignInLink href={signInHref}>כניסה לחשבון</SignInLink></SupportHeaderActions></header>;
 }
 // Both receive discoverable projects only (see publication.ts). With none to list, neither renders:
 // a heading or an empty ItemList with nothing under it adds no value for readers or crawlers.
