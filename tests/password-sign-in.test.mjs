@@ -613,9 +613,32 @@ test('the password operations are registered with per-client-address limits, bot
 });
 
 // ---------- browser components (source checks: the pages need a browser to run) ----------
+test('sign-in | sign-up is an equal-width segmented tablist with keyboard arrows, and the small switch links are gone', () => {
+  const form = readFileSync('src/components/password-auth.tsx', 'utf8');
+  const css = readFileSync('src/components/password-auth.module.css', 'utf8');
+  assert.match(form, /role="tablist"/);
+  assert.match(form, /role="tab"/);
+  assert.match(form, /aria-selected=\{mode === id\}/);
+  assert.match(form, /tabIndex=\{mode === id \? 0 : -1\}/, 'roving tabindex');
+  assert.match(form, /'ArrowLeft', 'ArrowRight', 'Home', 'End'/);
+  assert.match(form, /role="tabpanel"/);
+  assert.equal(form.split('{tabs}').length - 1, 2, 'the toggle sits above both the sign-in and the sign-up form');
+  assert.match(form, /copy\.modeSignIn/);
+  assert.match(form, /copy\.modeSignUp/);
+  assert.doesNotMatch(form, /switchMode\('signup'\)\}>\{copy\.tabSignUp/, 'no small create-account link');
+  assert.equal(form.split('copy.backToSignIn').length - 1, 1, 'only the forgot-password form keeps a back link');
+  assert.match(form, /switchMode\('forgot'\)/, 'forgot password stays a small link');
+  assert.match(copyFile(), /modeSignIn: 'התחברות'/);
+  assert.match(copyFile(), /modeSignUp: 'הרשמה'/);
+  assert.match(css, /grid-template-columns: 1fr 1fr/, 'equal width');
+  assert.match(css, /\.tabs \.tab\.tabOn \{[^}]*background: #7558bd/, 'filled selected state');
+  assert.match(css, /\.tabs \.tab \{[^}]*border: 0; border-radius: 9px; background: transparent/, 'scoped with two classes against .personal button');
+});
+function copyFile() { return readFileSync('src/lib/auth/password-copy.ts', 'utf8'); }
+
 test('the sign-up form has no password field; the set-password step shows the rules, signs in and reports sign_up', () => {
   const form = readFileSync('src/components/password-auth.tsx', 'utf8');
-  const signUp = form.slice(form.indexOf("if (mode === 'signup')"), form.indexOf('return <div>\n    {pendingGoogle'));
+  const signUp = form.slice(form.indexOf("if (mode === 'signup')"), form.indexOf('return <div>\n    {tabs}\n    {pendingGoogle'));
   assert.doesNotMatch(signUp, /type="password"|PasswordRules/);
   assert.doesNotMatch(form, /trackPasswordSignUp|resend-verification/);
   assert.match(form, /\{ email, firstName, lastName \}/);

@@ -21,8 +21,9 @@ export const passwordCopy = {
   passwordsDiffer: 'שתי הסיסמאות אינן זהות.',
 
   orWithEmail: 'או עם אימייל',
-  tabSignIn: 'התחברות עם אימייל',
-  tabSignUp: 'יצירת חשבון',
+  tabsLabel: 'התחברות או הרשמה עם אימייל',
+  modeSignIn: 'התחברות',
+  modeSignUp: 'הרשמה',
   forgotPassword: 'שכחתי סיסמה',
   continue: 'המשך',
   useSignInPage: 'קיים חשבון עם סיסמה לכתובת הזו. התחברו בעמוד ההתחברות כדי לחבר גם את Google.',
