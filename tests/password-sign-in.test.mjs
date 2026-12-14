@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, timingSafeEqual } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { NextResponse } from 'next/server.js';
 import { loadModule } from './helpers/load-ts.mjs';
 import { loadPolicy } from './helpers/policy.mjs';
@@ -73,25 +74,37 @@ test('a Firebase action link is rewritten onto our own origin and page', () => {
   assert.equal(url.searchParams.get('oobCode'), 'AbC123_-xyZ987');
   assert.equal(url.hostname, new URL(ORIGIN).hostname);
   assert.equal(url.searchParams.has('apiKey'), false);
-  assert.equal(new URL(links.ourActionLink(firebaseLink('verifyEmail'), ORIGIN)).searchParams.get('mode'), 'verifyEmail');
   assert.equal(new URL(links.ourActionLink(firebaseLink('resetPassword'), ORIGIN, { flow: 'merge' })).searchParams.get('flow'), 'merge');
+});
+
+test('a sign-up link is a password-reset code rewritten with flow=signup, never a verification code', () => {
+  const url = new URL(links.ourActionLink(firebaseLink('resetPassword'), ORIGIN, { expectedMode: 'resetPassword', flow: 'signup' }));
+  assert.equal(url.origin, ORIGIN);
+  assert.equal(url.pathname, '/auth/action');
+  assert.equal(url.searchParams.get('mode'), 'resetPassword');
+  assert.equal(url.searchParams.get('flow'), 'signup');
+  assert.equal(url.searchParams.get('oobCode'), 'AbC123_-xyZ987');
+  assert.deepEqual([...url.searchParams.keys()].sort(), ['flow', 'mode', 'oobCode']);
+  assert.equal(links.isActionFlow('signup') && links.isActionFlow('merge'), true);
+  assert.equal(links.isActionFlow('other'), false);
+  assert.throws(() => links.ourActionLink(firebaseLink('verifyEmail'), ORIGIN), /ACTION_LINK_UNUSABLE/, 'a verification link is not an action we handle');
 });
 
 test('a generated link with an unknown mode, no code, a hostile code or the wrong mode is refused', () => {
   for (const link of [firebaseLink('recoverEmail'), firebaseLink('signIn'), 'https://x.example/a?mode=resetPassword', firebaseLink('resetPassword', 'short'), firebaseLink('resetPassword', 'a b<script>alert(1)</script>')]) {
     assert.throws(() => links.ourActionLink(link, ORIGIN), /ACTION_LINK/, link);
   }
-  assert.throws(() => links.ourActionLink(firebaseLink('verifyEmail'), ORIGIN, { expectedMode: 'resetPassword' }), /MISMATCH/);
   assert.equal(links.isOobCode('AbC123_-xyZ987'), true);
   assert.equal(links.isOobCode('x'), false);
-  assert.equal(links.isActionMode('verifyEmail') && links.isActionMode('resetPassword'), true);
+  assert.equal(links.isActionMode('resetPassword'), true);
+  assert.equal(links.isActionMode('verifyEmail'), false);
   assert.equal(links.isActionMode('signIn'), false);
 });
 
 // ---------- mail templates ----------
 test('the emails are Hebrew, right-to-left inline, escape their input and carry the link', () => {
   const link = `${ORIGIN}/auth/action?mode=resetPassword&oobCode=AbC123_-xyZ987`;
-  for (const kind of ['verifyEmail', 'resetPassword', 'googleMerge']) {
+  for (const kind of ['signUp', 'resetPassword', 'googleMerge']) {
     const built = mail.buildAuthMail(kind, link, '<b>Dana</b>');
     assert.match(built.subject, /[א-ת]/, kind);
     assert.match(built.html, /dir="rtl"/);
@@ -101,6 +114,10 @@ test('the emails are Hebrew, right-to-left inline, escape their input and carry 
     assert.ok(!built.html.includes('<b>Dana'), 'the name is escaped');
   }
   assert.match(mail.buildAuthMail('googleMerge', link).html, /חשבון Google/);
+  const signUp = mail.buildAuthMail('signUp', link);
+  assert.match(signUp.subject, /השלמת ההרשמה/);
+  assert.match(signUp.html, /בחרו סיסמה/);
+  assert.equal(signUp.html.includes('אימות'), false, 'no verification wording: the link chooses the password');
 });
 
 // ---------- fake Firebase Admin, Resend and Firestore ----------
@@ -111,10 +128,10 @@ function world({ users = [], switchOn = true, env = {}, resendFails = false } = 
   const admin = {
     getUserByEmail: async (email) => { const record = records.get(email); if (!record) throw notFound(); return record; },
     getUser: async (uid) => [...records.values()].find((record) => record.uid === uid),
-    createUser: async (input) => { const record = { uid: `new-${records.size + 1}`, providerData: [{ providerId: 'password' }], disabled: false, ...input }; records.set(input.email, record); calls.created.push(input); return record; },
+    // Like Firebase: an account created without a password has no password provider (providerData stays empty).
+    createUser: async (input) => { const record = { uid: `new-${records.size + 1}`, providerData: input.password ? [{ providerId: 'password' }] : [], disabled: false, ...input }; records.set(input.email, record); calls.created.push(input); return record; },
     updateUser: async (uid, patch) => { calls.updated.push([uid, patch]); const record = [...records.values()].find((candidate) => candidate.uid === uid); Object.assign(record, patch); return record; },
     revokeRefreshTokens: async (uid) => { calls.revoked.push(uid); },
-    generateEmailVerificationLink: async (email) => { calls.links.push(['verifyEmail', email]); return firebaseLink('verifyEmail'); },
     generatePasswordResetLink: async (email) => { calls.links.push(['resetPassword', email]); return firebaseLink('resetPassword'); },
     verifyIdToken: async () => { throw new Error('not used'); },
   };
@@ -144,12 +161,12 @@ function world({ users = [], switchOn = true, env = {}, resendFails = false } = 
 world.fetchAnswer = () => Response.json({ email: 'person@example.com' });
 
 const post = (path, body, headers = {}) => new Request(`${ORIGIN}${path}`, { method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
-const registerBody = (email, password = 'Abcdefgh1!') => ({ email, password, firstName: 'Dana', lastName: 'Levi' });
+const registerBody = (email) => ({ email, firstName: 'Dana', lastName: 'Levi' });
 const GOOGLE_USER = { email: 'google@example.com', displayName: 'G User', providerData: [{ providerId: 'google.com' }] };
 const PASSWORD_USER = { email: 'pass@example.com', providerData: [{ providerId: 'password' }] };
 
 // ---------- register ----------
-test('register: a new address gets a verification email from our domain and the generic answer', async () => {
+test('register: a new address gets an account WITHOUT a password and one set-your-password link from our domain', async () => {
   const w = world();
   const { POST } = w.load('src/app/api/auth/password/register/route.ts');
   const response = await POST(post('/api/auth/password/register', registerBody('New@Example.com')));
@@ -159,15 +176,53 @@ test('register: a new address gets a verification email from our domain and the 
   assert.equal(w.calls.created[0].email, 'new@example.com');
   assert.equal(w.calls.created[0].emailVerified, false);
   assert.equal(w.calls.created[0].displayName, 'Dana Levi');
+  assert.equal(Object.hasOwn(w.calls.created[0], 'password'), false, 'nobody but the mailbox owner ever chooses the password');
+  assert.deepEqual(w.records.get('new@example.com').providerData, [], 'no sign-in method until the link is used');
   assert.deepEqual(plain(w.calls.seeded[0][1]), { firstName: 'Dana', lastName: 'Levi' }, 'names reach the audience sync');
+  assert.deepEqual(w.calls.links, [['resetPassword', 'new@example.com']], 'one link, a password-reset code (no verification mail)');
   assert.equal(w.calls.sent.length, 1);
   assert.equal(w.calls.sent[0].to, 'new@example.com');
+  assert.match(w.calls.sent[0].subject, /השלמת ההרשמה/);
   const actionLinks = mailLinks(w.calls.sent[0].html).filter((link) => link.pathname === '/auth/action');
   assert.equal(actionLinks.length, 1);
   assert.equal(actionLinks[0].origin, ORIGIN);
-  assert.equal(actionLinks[0].searchParams.get('mode'), 'verifyEmail');
+  assert.equal(actionLinks[0].searchParams.get('mode'), 'resetPassword');
+  assert.equal(actionLinks[0].searchParams.get('flow'), 'signup');
   assert.ok(mailLinks(w.calls.sent[0].html).every((link) => link.hostname === new URL(ORIGIN).hostname), 'never Firebase\'s own handler');
+  assert.equal(w.calls.updated.length, 0);
   assert.deepEqual(w.limited, ['auth.register']);
+});
+
+test('register: a caller-supplied password is refused, never set, and spends no budget', async () => {
+  const w = world({ users: [GOOGLE_USER] });
+  const { POST } = w.load('src/app/api/auth/password/register/route.ts');
+  for (const email of ['new@example.com', 'google@example.com']) {
+    for (const password of ['Abcdefgh1!', 'weak', '', null]) {
+      const response = await POST(post('/api/auth/password/register', { ...registerBody(email), password }));
+      assert.equal(response.status, 400, `${email} ${password}`);
+      assert.equal((await response.json()).code, 'PASSWORD_NOT_ACCEPTED');
+    }
+  }
+  assert.equal(w.calls.created.length + w.calls.sent.length + w.calls.links.length + w.calls.updated.length, 0);
+  assert.deepEqual(w.limited, []);
+  assert.equal(w.records.get('google@example.com').password, undefined);
+});
+
+test('register: an unfinished sign-up (account without a password) gets the sign-up link again, with the same answer', async () => {
+  const fresh = world();
+  const baseline = await (await fresh.load('src/app/api/auth/password/register/route.ts').POST(post('/api/auth/password/register', registerBody('pending@example.com')))).text();
+  const w = world({ users: [{ email: 'pending@example.com', emailVerified: false, providerData: [] }] });
+  const response = await w.load('src/app/api/auth/password/register/route.ts').POST(post('/api/auth/password/register', registerBody('pending@example.com')));
+  assert.equal(await response.text(), baseline);
+  assert.equal(w.calls.created.length, 0, 'never a second account');
+  assert.deepEqual(w.calls.links, [['resetPassword', 'pending@example.com']]);
+  assert.equal(w.calls.sent.length, 1);
+  assert.equal(mailLinks(w.calls.sent[0].html).find((link) => link.pathname === '/auth/action').searchParams.get('flow'), 'signup');
+  assert.equal(w.calls.updated.length, 0);
+  // "Forgot password" on the same unfinished account sends the sign-up link too.
+  await w.load('src/app/api/auth/password/reset-request/route.ts').POST(post('/api/auth/password/reset-request', { email: 'pending@example.com' }));
+  assert.equal(w.calls.sent.length, 2);
+  assert.equal(mailLinks(w.calls.sent[1].html).find((link) => link.pathname === '/auth/action').searchParams.get('flow'), 'signup');
 });
 
 test('register: an existing password account (verified or not) is answered exactly like a new address', async () => {
@@ -206,13 +261,13 @@ test('register: an existing Google-only account gets the owner-approved distinct
 test('register: invalid input is refused before any account lookup and spends no budget', async () => {
   const w = world({ users: [GOOGLE_USER] });
   const { POST } = w.load('src/app/api/auth/password/register/route.ts');
-  for (const body of [registerBody('google@example.com', 'weak'), registerBody('not-an-email'), { ...registerBody('a@b.co'), firstName: '' }, { ...registerBody('a@b.co'), lastName: '   ' }, {}]) {
+  for (const body of [registerBody('not-an-email'), { ...registerBody('a@b.co'), firstName: '' }, { ...registerBody('a@b.co'), lastName: '   ' }, {}]) {
     const response = await POST(post('/api/auth/password/register', body));
     assert.equal(response.status, 400, JSON.stringify(body));
   }
   assert.equal(w.calls.created.length + w.calls.sent.length + w.calls.links.length, 0);
   assert.deepEqual(w.limited, []);
-  assert.equal((await (await POST(post('/api/auth/password/register', registerBody('google@example.com', 'weak')))).json()).code, 'WEAK_PASSWORD');
+  assert.equal((await (await POST(post('/api/auth/password/register', { ...registerBody('google@example.com'), firstName: '' }))).json()).code, 'INVALID_NAME');
 });
 
 test('register: a mail outage changes nothing about the answer; the routes answer 404 while the switch is off', async () => {
@@ -226,7 +281,6 @@ test('register: a mail outage changes nothing about the answer; the routes answe
   for (const [file, path, body] of [
     ['register', '/api/auth/password/register', registerBody('new@example.com')],
     ['reset-request', '/api/auth/password/reset-request', { email: 'a@b.co' }],
-    ['resend-verification', '/api/auth/password/resend-verification', { email: 'a@b.co' }],
     ['reset', '/api/auth/password/reset', { oobCode: 'AbC123_-xyZ987', password: 'Abcdefgh1!' }],
     ['updated', '/api/auth/password/updated', { change: 'added', idToken: 'x' }],
   ]) {
@@ -238,54 +292,55 @@ test('register: a mail outage changes nothing about the answer; the routes answe
 });
 
 // ---------- per-mailbox limit ----------
-const mailboxDocument = (email) => createHash('sha256').update(JSON.stringify(['mailbox', email])).digest('hex');
+const mailboxDocument = (action, email) => createHash('sha256').update(JSON.stringify(['mailbox', action, email])).digest('hex');
 
-test('per-mailbox limit: the 4th mail within an hour to one address (any case, any of the three routes) is not sent and is answered like success', async () => {
+test('per-mailbox limit: sign-up and reset have separate buckets (3 and 5 an hour); an exhausted one answers like success, sends nothing, and never blocks the other', async () => {
   const w = world({ users: [{ ...PASSWORD_USER, emailVerified: false }] });
   const register = w.load('src/app/api/auth/password/register/route.ts').POST;
   const reset = w.load('src/app/api/auth/password/reset-request/route.ts').POST;
-  const resend = w.load('src/app/api/auth/password/resend-verification/route.ts').POST;
-  const answers = [
-    await (await register(post('/api/auth/password/register', registerBody('pass@example.com')))).text(),
-    await (await reset(post('/api/auth/password/reset-request', { email: 'PASS@example.com' }))).text(),
-    await (await resend(post('/api/auth/password/resend-verification', { email: ' pass@example.com ' }))).text(),
-  ];
+  const signUp = (email) => register(post('/api/auth/password/register', registerBody(email)));
+  const forgot = (email) => reset(post('/api/auth/password/reset-request', { email }));
+  const answers = [await (await signUp('pass@example.com')).text(), await (await signUp('PASS@example.com')).text(), await (await signUp(' pass@example.com ')).text()];
   assert.equal(w.calls.sent.length, 3);
-  const blocked = [
-    await register(post('/api/auth/password/register', registerBody('pass@example.com'))),
-    await reset(post('/api/auth/password/reset-request', { email: 'pass@example.com' })),
-    await resend(post('/api/auth/password/resend-verification', { email: 'pass@example.com' })),
-  ];
-  assert.deepEqual(await Promise.all(blocked.map((response) => response.status)), [200, 200, 200]);
-  assert.equal(await blocked[0].text(), answers[0], 'register answers as before');
-  assert.equal(await blocked[1].text(), answers[1]);
-  assert.equal(await blocked[2].text(), '{"ok":true}');
-  assert.equal(w.calls.sent.length, 3, 'no mail past the limit');
+  const blocked = await signUp('pass@example.com');
+  assert.equal(blocked.status, 200);
+  assert.equal(await blocked.text(), answers[0], 'register answers as before');
+  assert.equal(w.calls.sent.length, 3, 'no mail past the sign-up limit');
   assert.equal(w.calls.links.length, 3, 'no link is generated either');
-  // Another address is unaffected, and the bucket is keyed on a hash, never on the address.
-  await reset(post('/api/auth/password/reset-request', { email: 'pass2@example.com' }));
-  assert.equal((await w.db.collection('securityRateLimits').doc(mailboxDocument('pass@example.com')).get()).exists, true);
-  assert.equal((await w.db.collection('securityRateLimits').doc(mailboxDocument('pass@example.com')).get()).get('windows')[0].count, 3);
+  // The exhausted sign-up bucket does not lock the owner out of "forgot password": its own bucket still has 5.
+  const resetAnswers = [];
+  for (let i = 0; i < 5; i += 1) resetAnswers.push(await (await forgot('pass@example.com')).text());
+  assert.equal(w.calls.sent.length, 8);
+  const resetBlocked = await forgot('pass@example.com');
+  assert.equal(resetBlocked.status, 200);
+  assert.equal(await resetBlocked.text(), resetAnswers[0]);
+  assert.equal(w.calls.sent.length, 8, 'no mail past the reset limit');
+  // Another address is unaffected, and the buckets are keyed on a hash of action and address, never on the address.
+  await forgot('pass2@example.com');
+  assert.equal(w.calls.sent.length, 8, 'pass2 has no account: no mail, but its own bucket was spent');
+  const bucket = async (action) => (await w.db.collection('securityRateLimits').doc(mailboxDocument(action, 'pass@example.com')).get()).get('windows')[0].count;
+  assert.equal(await bucket('signup'), 3);
+  assert.equal(await bucket('reset'), 5);
 });
 
-test('per-mailbox limit: an unknown address spends the same budget (no enumeration); invalid input spends none; the window is 3 an hour, 10 a day', async () => {
+test('per-mailbox limit: an unknown address spends the same budget (no enumeration); invalid input spends none; the windows are 3 an hour / 10 a day (sign-up) and 5 / 15 (reset)', async () => {
   const w = world();
   const reset = w.load('src/app/api/auth/password/reset-request/route.ts').POST;
   await reset(post('/api/auth/password/reset-request', { email: 'not-an-email' }));
-  assert.equal((await w.db.collection('securityRateLimits').doc(mailboxDocument('not-an-email')).get()).exists, false);
-  for (let i = 0; i < 5; i += 1) assert.equal((await reset(post('/api/auth/password/reset-request', { email: 'nobody@example.com' }))).status, 200);
-  assert.equal((await w.db.collection('securityRateLimits').doc(mailboxDocument('nobody@example.com')).get()).get('windows')[0].count, 3);
+  assert.equal((await w.db.collection('securityRateLimits').doc(mailboxDocument('reset', 'not-an-email')).get()).exists, false);
+  for (let i = 0; i < 7; i += 1) assert.equal((await reset(post('/api/auth/password/reset-request', { email: 'nobody@example.com' }))).status, 200);
+  assert.equal((await w.db.collection('securityRateLimits').doc(mailboxDocument('reset', 'nobody@example.com')).get()).get('windows')[0].count, 5);
   const limits = loadModule('src/lib/security/rate-limit.ts', { stubs: { 'node:crypto': { createHash }, 'firebase-admin/firestore': {}, '@/lib/db/firestore': {} } });
-  assert.deepEqual(plain(limits.addressMailLimits), [{ windowMs: 3_600_000, max: 3 }, { windowMs: 86_400_000, max: 10 }]);
+  assert.deepEqual(plain(limits.addressMailLimits), { signup: [{ windowMs: 3_600_000, max: 3 }, { windowMs: 86_400_000, max: 10 }], reset: [{ windowMs: 3_600_000, max: 5 }, { windowMs: 86_400_000, max: 15 }] });
 });
 
 test('per-mailbox limit: when the counter cannot be read the route fails closed with 503 and sends no mail', async () => {
   const w = world({ users: [PASSWORD_USER] });
   const broken = loadModule('src/lib/security/rate-limit.ts', { stubs: { 'node:crypto': { createHash }, 'firebase-admin/firestore': {}, '@/lib/db/firestore': { firestore: () => ({ runTransaction: async () => { throw new Error('down'); } }) } } });
-  assert.equal((await broken.consumeAddressMailLimit('a@b.co')).status, 'unavailable');
+  assert.equal((await broken.consumeAddressMailLimit('reset', 'a@b.co')).status, 'unavailable');
   const warn = console.warn; console.warn = () => {};
   try {
-    const { response } = await broken.consumeAddressMailLimit('a@b.co');
+    const { response } = await broken.consumeAddressMailLimit('signup', 'a@b.co');
     assert.equal(response.status, 503);
   } finally { console.warn = warn; }
   assert.equal(w.calls.sent.length, 0);
@@ -302,15 +357,6 @@ test('forgot password: the same answer for every address; mail only to an accoun
   assert.ok(!w.calls.sent.some((message) => message.to === 'nobody@example.com'));
   assert.match(w.calls.sent[1].html, /flow=merge/);
   assert.doesNotMatch(w.calls.sent[0].html, /flow=merge/);
-});
-
-test('resend verification: only an unverified password account is mailed, and the answer is identical', async () => {
-  const w = world({ users: [{ ...PASSWORD_USER, emailVerified: false }, GOOGLE_USER] });
-  const { POST } = w.load('src/app/api/auth/password/resend-verification/route.ts');
-  const answers = [];
-  for (const email of ['pass@example.com', 'google@example.com', 'nobody@example.com']) answers.push(await (await POST(post('/api/auth/password/resend-verification', { email }))).text());
-  assert.equal(new Set(answers).size, 1);
-  assert.deepEqual(w.calls.sent.map((message) => message.to), ['pass@example.com']);
 });
 
 // ---------- reset (redeem the code on the server) ----------
@@ -496,7 +542,6 @@ test('the password operations are registered with per-client-address limits, bot
   const expected = {
     'auth.password.register': ['auth.register', 'auth_register'],
     'auth.password.resetRequest': ['auth.resetRequest', 'auth_password_reset'],
-    'auth.password.resendVerification': ['auth.resendVerification', 'auth_resend_verification'],
     'auth.password.reset': ['auth.resetConfirm', undefined],
   };
   for (const [id, [anonymousLimit, humanCheck]] of Object.entries(expected)) {
@@ -507,7 +552,54 @@ test('the password operations are registered with per-client-address limits, bot
     assert.equal(operation.humanCheck, humanCheck, id);
     assert.ok(Object.hasOwn(limits.anonymousLimits, anonymousLimit), `${anonymousLimit} has a limit`);
   }
+  assert.equal(Object.hasOwn(operations, 'auth.password.resendVerification'), false, 'the resend route is gone: a repeated sign-up resends the link');
+  assert.equal(Object.hasOwn(limits.anonymousLimits, 'auth.resendVerification'), false);
   for (const id of ['auth.password.updated', 'auth.password.methods']) { assert.equal(operations[id].auth.kind, 'user', id); assert.equal(operations[id].account, 'any', id); }
   assert.equal(operations['auth.password.updated'].limit, 'auth.passwordUpdate');
   assert.ok(Object.hasOwn(limits.actionLimits, 'auth.passwordUpdate'));
+});
+
+// ---------- browser components (source checks: the pages need a browser to run) ----------
+test('the sign-up form has no password field; the set-password step shows the rules, signs in and reports sign_up', () => {
+  const form = readFileSync('src/components/password-auth.tsx', 'utf8');
+  const signUp = form.slice(form.indexOf("if (mode === 'signup')"), form.indexOf('return <div>\n    {pendingGoogle'));
+  assert.doesNotMatch(signUp, /type="password"|PasswordRules/);
+  assert.doesNotMatch(form, /trackPasswordSignUp|resend-verification/);
+  assert.match(form, /\{ email, firstName, lastName \}/);
+  const action = readFileSync('src/components/auth-action.tsx', 'utf8');
+  assert.match(action, /flow === 'signup'/);
+  assert.match(action, /<PasswordRules/);
+  assert.match(action, /signInWithEmailAndPassword/);
+  assert.match(action, /createSiteSession/);
+  assert.match(action, /trackPasswordSignUp\(\)/);
+  assert.doesNotMatch(action, /applyActionCode|verifyEmail/);
+});
+
+// ---------- legal wording (Or, 14-12-26): new text only while the switch is on ----------
+test('the approved email-and-password legal wording is shown only while the switch is on, the old wording otherwise', () => {
+  const privacy = readFileSync('src/app/privacy/page.tsx', 'utf8');
+  const terms = readFileSync('src/app/terms/page.tsx', 'utf8');
+  const form = readFileSync('src/components/sign-in-form.tsx', 'utf8');
+  for (const [source, pairs] of [
+    [privacy, [
+      ['הסיסמה נשמרת בשירות האימות של Google (Identity Platform) בצורה מגובבת (hash) ואינה נשמרת אצלנו. בקביעת סיסמה דרך קישור איפוס היא עוברת דרך שרתי השירות רק לבדיקת כללי הסיסמה.', 'סיסמה נמסרת ישירות לשירות האימות של Google.'],
+      ['אימיילים לאימות כתובת, לאיפוס סיסמה ולחיבור חשבון Google קיים נשלחים על ידינו באמצעות Resend.', 'Google עשויה לשלוח אימייל אימות או איפוס סיסמה לבקשתכם.'],
+      ['בהתחברות עם Google או בהרשמה עם אימייל וסיסמה מסונכרנים כתובת האימייל ושם פרטי ומשפחה (מחשבון Google או מטופס ההרשמה)', 'בהתחברות עם Google מסונכרנים כתובת האימייל ושם פרטי ומשפחה'],
+      ['בצ׳אט התמיכה, בפעולות יצירה באמצעות AI (טיוטת פרופיל וטיוטת פרויקט), בהרשמה ובהתחברות עם סיסמה ובבקשות לאיפוס סיסמה', 'בצ׳אט התמיכה ובפעולות יצירה באמצעות AI (טיוטת פרופיל וטיוטת פרויקט)'],
+    ]],
+    [terms, [['אפשר להתחבר עם Google או עם אימייל וסיסמה. בחרו סיסמה ייחודית שאינה משמשת אתכם באתרים אחרים. התחברות עם Google וחיבור לרשת חברתית כפופים גם לתנאי הספק ולזמינותו.', 'התחברות עם Google, אם מוצעת, וחיבור לרשת חברתית כפופים גם לתנאי הספק ולזמינותו.']]],
+    [form, [['הכניסה לחשבון מתבצעת באמצעות חשבון Google או באמצעות אימייל וסיסמה.', 'הכניסה והשימוש בחשבון מתבצעים באמצעות חשבון Google בלבד.']]],
+  ]) {
+    for (const [added, kept] of pairs) {
+      const at = source.indexOf(added);
+      assert.ok(at > 0 && source.indexOf(added, at + 1) < 0, added);
+      assert.match(source.slice(Math.max(0, at - 40), at), /(passwordOn|passwordSignInEnabled) \? '$/, 'the new text is the on-branch');
+      assert.match(source.slice(at + added.length, at + added.length + 6), /^' : '/, 'followed by the off-branch');
+      assert.ok(source.indexOf(kept) > at, 'the old text stays as the off-branch');
+    }
+  }
+  for (const source of [privacy, terms]) {
+    assert.match(source, /passwordOn = await featureEnabled\('passwordSignIn'\)/);
+    assert.match(source, /export const dynamic = 'force-dynamic'/);
+  }
 });

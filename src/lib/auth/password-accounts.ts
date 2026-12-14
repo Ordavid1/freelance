@@ -13,6 +13,11 @@ import { sendAuthMail } from './auth-mail-send';
 //
 // One account per email: an address that already has an account is never given a second one. A Google-only account gets the merge email
 // (a one-time link that sets the password on the SAME uid); any existing password account, verified or not, gets a reset link and keeps its password.
+//
+// The mailbox owner, and nobody else, chooses the password (account pre-hijacking): sign-up collects names and email only, creates the account
+// WITHOUT a password and unverified, and mails one "set your password" link (a password-reset link, shown by /auth/action as flow=signup).
+// Redeeming it sets the chosen password, marks the address verified and revokes tokens, so proving the mailbox and choosing the password are one
+// step. Nobody who lacks the mailbox can ever cause a password to exist on the account.
 
 const GOOGLE = 'google.com';
 const PASSWORD = 'password';
@@ -35,10 +40,9 @@ export async function findUserByEmail(email: string): Promise<UserRecord | null>
 
 async function sendActionMail(kind: AuthMailKind, user: UserRecord & { email: string }, origin: string, audit: Parameters<typeof auditPasswordEvent>[0]): Promise<boolean> {
   const auth = adminAuth();
-  const mode: ActionMode = kind === 'verifyEmail' ? 'verifyEmail' : 'resetPassword';
-  const flow: ActionFlow | undefined = kind === 'googleMerge' ? 'merge' : undefined;
-  const generated = mode === 'verifyEmail' ? await auth.generateEmailVerificationLink(user.email) : await auth.generatePasswordResetLink(user.email);
-  const link = ourActionLink(generated, origin, { expectedMode: mode, flow });
+  const mode: ActionMode = 'resetPassword';
+  const flow: ActionFlow | undefined = kind === 'googleMerge' ? 'merge' : kind === 'signUp' ? 'signup' : undefined;
+  const link = ourActionLink(await auth.generatePasswordResetLink(user.email), origin, { expectedMode: mode, flow });
   const sent = await sendAuthMail(user.email, buildAuthMail(kind, link, user.displayName?.split(' ')[0]));
   if (sent) await auditPasswordEvent(audit, user.uid);
   return sent;
@@ -46,11 +50,11 @@ async function sendActionMail(kind: AuthMailKind, user: UserRecord & { email: st
 
 const mailable = (user: UserRecord): user is UserRecord & { email: string } => !user.disabled && typeof user.email === 'string' && user.email.length > 0;
 
-export type RegisterInput = { email: string; password: string; firstName: string; lastName: string };
+export type RegisterInput = { email: string; firstName: string; lastName: string };
 
 /**
  * Creates the account, or follows the one-account-per-email rule for an address that already has one. The caller has validated the input
- * (address syntax, password policy, names) and passed the human check and rate limits. A mail failure never changes the outcome.
+ * (address syntax, names; there is no password at sign-up) and passed the human check and rate limits. A mail failure never changes the outcome.
  */
 export async function registerPasswordAccount(input: RegisterInput, origin: string): Promise<RegisterOutcome> {
   const email = input.email.trim().toLowerCase();
@@ -60,10 +64,11 @@ export async function registerPasswordAccount(input: RegisterInput, origin: stri
   const existing = await findUserByEmail(email);
 
   if (!existing) {
-    const created = await adminAuth().createUser({ email, password: input.password, displayName, emailVerified: false, disabled: false });
+    // No password field at all: the account cannot be signed into until the mailbox owner redeems the emailed link and chooses one.
+    const created = await adminAuth().createUser({ email, displayName, emailVerified: false, disabled: false });
     await auditPasswordEvent('auth.password.registered', created.uid);
     await seedContactName(created.uid, { firstName, lastName });
-    if (mailable(created)) await sendActionMail('verifyEmail', created, origin, 'auth.password.verification_sent');
+    if (mailable(created)) await sendActionMail('signUp', created, origin, 'auth.password.signup_mail_sent');
     return 'check-email';
   }
   if (!mailable(existing)) return 'check-email';
@@ -72,6 +77,12 @@ export async function registerPasswordAccount(input: RegisterInput, origin: stri
   if (hasProvider(existing, GOOGLE) && !hasProvider(existing, PASSWORD)) {
     await sendActionMail('googleMerge', existing, origin, 'auth.password.merge_mail_sent');
     return 'google-merge';
+  }
+  // An earlier sign-up whose link was never used (no sign-in method yet): the same link again, a fresh one. This is also how a lost mail is
+  // resent, so there is no separate "resend" route; the per-mailbox mail limit applies as to every other mail.
+  if (existing.providerData.length === 0) {
+    await sendActionMail('signUp', existing, origin, 'auth.password.signup_mail_sent');
+    return 'check-email';
   }
   // Any other existing password account, verified or not: its credentials are NEVER touched by a sign-up (the caller has not proven the
   // mailbox, and a verification could land between lookup and write). The mail carries a reset link only the mailbox owner can use; redeeming
@@ -85,14 +96,9 @@ export async function requestPasswordReset(emailInput: string, origin: string): 
   const user = await findUserByEmail(emailInput.trim().toLowerCase());
   if (!user || !mailable(user)) return;
   const googleOnly = hasProvider(user, GOOGLE) && !hasProvider(user, PASSWORD);
-  await sendActionMail(googleOnly ? 'googleMerge' : 'resetPassword', user, origin, googleOnly ? 'auth.password.merge_mail_sent' : 'auth.password.reset_mail_sent');
-}
-
-/** Sends the verification link again, only for a password account that is still unverified. */
-export async function resendVerification(emailInput: string, origin: string): Promise<void> {
-  const user = await findUserByEmail(emailInput.trim().toLowerCase());
-  if (!user || !mailable(user) || !hasProvider(user, PASSWORD) || user.emailVerified) return;
-  await sendActionMail('verifyEmail', user, origin, 'auth.password.verification_sent');
+  // An unfinished sign-up (no sign-in method yet) gets the sign-up link, so the page welcomes and signs the person in afterwards.
+  if (user.providerData.length === 0) await sendActionMail('signUp', user, origin, 'auth.password.signup_mail_sent');
+  else await sendActionMail(googleOnly ? 'googleMerge' : 'resetPassword', user, origin, googleOnly ? 'auth.password.merge_mail_sent' : 'auth.password.reset_mail_sent');
 }
 
 export type ResetResult = { ok: true } | { ok: false; reason: 'invalid-code' | 'weak-password' | 'unavailable' };

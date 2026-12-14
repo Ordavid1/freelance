@@ -65,7 +65,7 @@ export function trackGoogleSignIn(isNewUser: boolean, uid?: string): Promise<voi
   return trackEventBeforeNavigation(isNewUser ? 'sign_up' : 'login', { method: 'Google' });
 }
 
-/** GA4 `sign_up` for a password account whose creation request was accepted (the verification mail is on its way). Fires once per submitted form. */
+/** GA4 `sign_up` for a password account that just chose its password from the emailed sign-up link (the mailbox is proven, the account is usable). Fires once per account, on /auth/action. */
 export function trackPasswordSignUp() {
   trackEvent('sign_up', { method: 'password' });
 }

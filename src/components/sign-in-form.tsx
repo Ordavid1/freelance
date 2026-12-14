@@ -68,6 +68,6 @@ export function SignInForm() {
     {passwordSignInEnabled && <><div className="signin-divider"><span>{passwordCopy.orWithEmail}</span></div><PasswordAuth key={pendingGoogle?.email ?? 'plain'} pendingGoogle={pendingGoogle?.credential} initialEmail={pendingGoogle?.email} onSignedIn={() => window.location.assign(safeNextPath(new URLSearchParams(window.location.search).get('next')))} /></>}
     {notice && <p className="signin-notice" role="status">{notice}</p>}
     {error && <p className="error-text" role="alert">{error}</p>}
-    <p className="legal-inline-notice">השירות מיועד לבני ובנות 18 ומעלה. בפתיחת חשבון אתם מסכימים ל<Link href="/terms">תנאי השימוש</Link>. מידע על עיבוד נתונים וזכויותיכם מופיע ב<Link href="/privacy">מדיניות הפרטיות</Link>. הכניסה והשימוש בחשבון מתבצעים באמצעות חשבון Google בלבד.</p>
+    <p className="legal-inline-notice">השירות מיועד לבני ובנות 18 ומעלה. בפתיחת חשבון אתם מסכימים ל<Link href="/terms">תנאי השימוש</Link>. מידע על עיבוד נתונים וזכויותיכם מופיע ב<Link href="/privacy">מדיניות הפרטיות</Link>. {passwordSignInEnabled ? 'הכניסה לחשבון מתבצעת באמצעות חשבון Google או באמצעות אימייל וסיסמה.' : 'הכניסה והשימוש בחשבון מתבצעים באמצעות חשבון Google בלבד.'}</p>
   </section>;
 }

@@ -1,10 +1,15 @@
 import Link from 'next/link';
 import { LegalContact, LegalDocument, legalEmail, legalOperator } from '@/components/legal-document';
 import { metadataFor } from '@/lib/seo/registry';
+import { featureEnabled } from '@/lib/security/runtime-switch';
 
 export const metadata = metadataFor('/terms');
 
-export default function TermsPage() {
+// The email-and-password wording appears only while the passwordSignIn switch is on, so the page is read per request (cached 30 s per instance).
+export const dynamic = 'force-dynamic';
+
+export default async function TermsPage() {
+  const passwordOn = await featureEnabled('passwordSignIn');
   return <LegalDocument path="/terms" title="תנאי שימוש" intro="תנאים אלה מסדירים את השימוש ב־Freelance Place באתר freelance-place.com ובתת־הדומיין www. קראו אותם לפני פתיחת חשבון, העלאת תוכן או שימוש בכלי השירות." sections={[
     { id: 'agreement', title: 'ההסכם והשירות', content: <>
       <p>השירות מופעל בידי <bdi lang="en">{legalOperator}</bdi>, המכונה בתנאים אלה ״אנחנו״ או ״המפעיל״. התנאים חלים על מבקרים, פרילנסרים ולקוחות. בפתיחת חשבון או בביצוע פעולה בשירות אתם מאשרים שקראתם והסכמתם לתנאים החלים על אותה פעולה. אם אינכם מסכימים, הימנעו מפתיחת חשבון ומביצוע הפעולה. דין מחייב גובר על הוראה סותרת בתנאים.</p>
@@ -12,7 +17,7 @@ export default function TermsPage() {
     </> },
     { id: 'eligibility', title: 'מי רשאי להשתמש ופתיחת חשבון', content: <>
       <p>השירות מיועד לבני ובנות 18 ומעלה, הכשירים להתקשר בהסכם. אם אתם פועלים בשם עסק או אדם אחר, עליכם להיות מורשים לכך. יש למסור פרטים נכונים ועדכניים, להשתמש בכתובת אימייל שבשליטתכם ולהשלים אימות אימייל לפני השימוש בפעולות החשבון.</p>
-      <p>שמרו על פרטי ההתחברות ואל תאפשרו התחזות או גישה לא מורשית. דווחו לנו בהקדם על חשד לפגיעה בחשבון. אינכם אחראים באופן אוטומטי לכל שימוש שלא הרשיתם; האחריות תיקבע לפי הנסיבות והדין. התחברות עם Google, אם מוצעת, וחיבור לרשת חברתית כפופים גם לתנאי הספק ולזמינותו.</p>
+      <p>שמרו על פרטי ההתחברות ואל תאפשרו התחזות או גישה לא מורשית. דווחו לנו בהקדם על חשד לפגיעה בחשבון. אינכם אחראים באופן אוטומטי לכל שימוש שלא הרשיתם; האחריות תיקבע לפי הנסיבות והדין. {passwordOn ? 'אפשר להתחבר עם Google או עם אימייל וסיסמה. בחרו סיסמה ייחודית שאינה משמשת אתכם באתרים אחרים. התחברות עם Google וחיבור לרשת חברתית כפופים גם לתנאי הספק ולזמינותו.' : 'התחברות עם Google, אם מוצעת, וחיבור לרשת חברתית כפופים גם לתנאי הספק ולזמינותו.'}</p>
     </> },
     { id: 'marketplace', title: 'הקשר בין לקוח לפרילנסר', content: <>
       <p>אנחנו מספקים כלי פרסום ותקשורת. איננו צד להסכם העבודה בין משתמשים, מעסיק, נציג של מי מהצדדים, חברת השמה או ערב לתוצאות. השירות אינו מספק סליקה עבור עבודת הפרילנסר, נאמנות, החזקת כספים, ביטוח עסקה או הגנת תשלום.</p>

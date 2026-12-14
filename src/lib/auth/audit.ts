@@ -4,7 +4,7 @@ import { firestore } from '@/lib/db/firestore';
 
 export type PasswordAuditAction =
   | 'auth.password.registered'
-  | 'auth.password.verification_sent'
+  | 'auth.password.signup_mail_sent'
   | 'auth.password.merge_mail_sent'
   | 'auth.password.reset_mail_sent'
   | 'auth.password.reset'

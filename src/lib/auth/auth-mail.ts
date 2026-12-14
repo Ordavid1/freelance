@@ -2,7 +2,7 @@
 // Hebrew, right-to-left with inline `direction:rtl` on every block (mail clients drop <style> and the dir attribute inconsistently).
 // The link is always OUR action page (action-links.ts), never Firebase's hosted handler. Sending is in auth-mail-send.ts.
 
-export type AuthMailKind = 'verifyEmail' | 'resetPassword' | 'googleMerge';
+export type AuthMailKind = 'signUp' | 'resetPassword' | 'googleMerge';
 export type AuthMail = { subject: string; text: string; html: string };
 
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
@@ -10,12 +10,12 @@ const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (char) => ({ '&'
 type Copy = { subject: string; heading: string; paragraphs: string[]; button: string; footer: string };
 
 const COPY: Record<AuthMailKind, Copy> = {
-  verifyEmail: {
-    subject: 'אימות כתובת האימייל שלכם ב־Freelance Place',
+  signUp: {
+    subject: 'השלמת ההרשמה ל־Freelance Place: בחירת סיסמה',
     heading: 'עוד צעד אחד ואתם בפנים',
-    paragraphs: ['כדי להשלים את יצירת החשבון, אשרו שהכתובת הזו שלכם.'],
-    button: 'אימות האימייל',
-    footer: 'לא יצרתם חשבון ב־Freelance Place? אפשר להתעלם מההודעה, ושום דבר לא ישתנה.',
+    paragraphs: ['כדי להשלים את ההרשמה, בחרו סיסמה. הלחיצה על הכפתור מאשרת גם שהכתובת הזו שלכם.', 'הקישור תקף לזמן קצר ולשימוש חד־פעמי.'],
+    button: 'בחירת סיסמה והשלמת ההרשמה',
+    footer: 'לא נרשמתם ל־Freelance Place? אפשר להתעלם מההודעה, ושום דבר לא ישתנה. בלי הלחיצה על הקישור לא נוצרת סיסמה והחשבון לא נפתח.',
   },
   resetPassword: {
     subject: 'איפוס הסיסמה ב־Freelance Place',

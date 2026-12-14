@@ -5,7 +5,7 @@ import { featureEnabled } from '@/lib/security/runtime-switch';
 import { SupportHeaderActions } from '@/components/support-chat';
 import { ActionHandler } from '@/components/auth-action';
 
-// The page the emailed links land on (verification, password reset, Google-account merge). It exists only while the password sign-in switch is on.
+// The page the emailed links land on (choose a password after sign-up, password reset, Google-account merge). It exists only while the password sign-in switch is on.
 // The one-time code is in the query string, so the page is never indexed and never sends a referrer.
 export const metadata = { robots: noIndex, title: 'אימות וסיסמה', referrer: 'no-referrer' as const };
 export const dynamic = 'force-dynamic';

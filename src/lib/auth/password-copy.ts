@@ -1,5 +1,6 @@
 // Every Hebrew string of the email-and-password sign-in, in one module so the wording can be changed in one place.
 // Pure data, no imports: loaded by the client components, the server routes and the mail templates.
+// Sign-up collects no password: the person chooses it through the emailed link (see note in password-accounts.ts).
 // Rule: no message here may say whether an email address is registered, EXCEPT the single Google-merge notice the owner approved
 // (`googleMergeNotice`, see register route).
 
@@ -8,6 +9,7 @@ import type { PasswordRuleId } from './password-policy.ts';
 export const passwordCopy = {
   rulesHeading: 'אכפת לנו מהמידע שלך ברשת',
   rulesIntro: 'הסיסמה צריכה לכלול:',
+  // Shown where a password is CHOSEN: the set-password step of /auth/action (sign-up, merge, reset) and the add/change password forms.
   rules: {
     length: 'לפחות 10 תווים',
     lowercase: 'אות קטנה באנגלית',
@@ -16,6 +18,7 @@ export const passwordCopy = {
     symbol: 'סימן מיוחד (למשל ! ? # %)',
   } satisfies Record<PasswordRuleId, string>,
   passwordInvalid: 'הסיסמה לא עומדת בכללים המפורטים.',
+  passwordsDiffer: 'שתי הסיסמאות אינן זהות.',
 
   orWithEmail: 'או עם אימייל',
   tabSignIn: 'התחברות עם אימייל',
@@ -24,28 +27,21 @@ export const passwordCopy = {
   continue: 'המשך',
   useSignInPage: 'קיים חשבון עם סיסמה לכתובת הזו. התחברו בעמוד ההתחברות כדי לחבר גם את Google.',
   backToSignIn: 'חזרה להתחברות',
-  fields: { firstName: 'שם פרטי', lastName: 'שם משפחה', email: 'אימייל', password: 'סיסמה', newPassword: 'סיסמה חדשה', currentPassword: 'סיסמה נוכחית' },
-  submit: { signIn: 'התחברות', signUp: 'יצירת חשבון', sendReset: 'שליחת קישור לאיפוס', savePassword: 'שמירת הסיסמה', busy: 'רגע…' },
+  fields: { firstName: 'שם פרטי', lastName: 'שם משפחה', email: 'אימייל', password: 'סיסמה', newPassword: 'סיסמה חדשה', confirmPassword: 'אימות הסיסמה', currentPassword: 'סיסמה נוכחית' },
+  submit: { signIn: 'התחברות', signUp: 'יצירת חשבון', sendReset: 'שליחת קישור לאיפוס', savePassword: 'שמירת הסיסמה', completeSignUp: 'השלמת ההרשמה', busy: 'רגע…' },
 
   // Sign-in errors never say whether the address exists.
   signInFailed: 'האימייל או הסיסמה שגויים.',
   tooManyAttempts: 'בוצעו יותר מדי ניסיונות. נסו שוב בעוד כמה דקות.',
   genericFailure: 'לא הצלחנו להשלים את הפעולה. נסו שוב.',
-  notVerified: 'צריך לאמת את כתובת האימייל לפני ההתחברות. שלחנו קישור אימות לתיבת הדואר שלכם.',
-  resendVerification: 'שליחת קישור אימות מחדש',
-  verificationResent: 'אם קיים חשבון שממתין לאימות, שלחנו אליו קישור חדש.',
+  // An account that has a password but whose address was never verified (it can only predate the choose-a-password sign-up): no session.
+  notVerified: 'ההרשמה לחשבון הזה לא הושלמה. בקשו קישור לבחירת סיסמה דרך "שכחתי סיסמה", ואחרי השמירה אפשר להתחבר.',
 
   // Sign-up and reset answers: the same text for every address, except the owner-approved Google-merge notice.
-  checkYourEmail: 'בדקו את תיבת הדואר. שלחנו אליכם הודעה עם ההמשך. אם היא לא מגיעה, בדקו גם בספאם.',
+  checkYourEmail: 'בדקו את תיבת הדואר. שלחנו אליכם הודעה עם קישור להמשך, שם תבחרו סיסמה. אם היא לא מגיעה, בדקו גם בספאם, או שלחו את הטופס שוב.',
   resetRequested: 'אם קיים חשבון עם הכתובת הזו, שלחנו אליו קישור לבחירת סיסמה חדשה.',
   googleMergeNotice: 'מצאנו חשבון Google תחת האימייל שלכם. כדי לאחד, שלחנו לכם קישור להגדרת סיסמה.',
-  googleMergeNoticeNext: 'הקישור נשלח לכתובת שהזנתם. אפשר גם לחבר עכשיו ישירות עם Google.',
-  connectWithGoogleNow: 'חיבור עכשיו עם Google',
-  alreadyGoogleHeading: 'נרשמתם בעבר עם Google?',
-  alreadyGoogleBody: 'אפשר לחבר את הסיסמה לחשבון הקיים בחלון Google אחד, במקום ליצור חשבון חדש.',
-  googleEmailMismatch: 'חשבון Google שנבחר משתמש בכתובת אימייל אחרת מזו שהוקלדה. בחרו את חשבון Google של הכתובת הזו.',
   accountExistsWithPassword: 'קיים חשבון עם סיסמה לכתובת הזו. הזינו את הסיסמה כדי לחבר גם את Google.',
-  googleNeedsFormFirst: 'הזינו אימייל וסיסמה העומדים בכללים, ואז לחצו על החיבור עם Google.',
 
   // Shown after a password was added to an account that signed in with Google before (link or set via the emailed link).
   mergedNote: 'שימו לב: החשבון שלכם חובר לחשבון Google שנוצר בעבר, והתווספה לחשבונכם סיסמה לצורך התחברות חלופית בעתיד.',
@@ -55,8 +51,11 @@ export const passwordCopy = {
     title: 'אימות וסיסמה',
     working: 'בודקים את הקישור…',
     invalidLink: 'הקישור אינו תקף או שכבר נעשה בו שימוש. אפשר לבקש קישור חדש מדף ההתחברות.',
-    verifiedTitle: 'כתובת האימייל אומתה',
-    verifiedBody: 'עכשיו אפשר להתחבר עם האימייל והסיסמה.',
+    signupTitle: 'ברוכים הבאים ל־Freelance Place',
+    signupIntro: 'עוד צעד אחד: בחרו סיסמה לחשבון. הלחיצה על הקישור שקיבלתם במייל אישרה שהכתובת הזו שלכם.',
+    signupFor: 'החשבון ייווצר עבור',
+    signupSigningIn: 'הסיסמה נשמרה. מתחברים…',
+    signupSignInFailed: 'הסיסמה נשמרה וכתובת האימייל אומתה, אבל לא הצלחנו להתחבר אוטומטית. אפשר להתחבר עכשיו עם האימייל והסיסמה.',
     resetTitle: 'בחירת סיסמה חדשה',
     resetFor: 'הסיסמה תוגדר עבור',
     resetDoneTitle: 'הסיסמה נשמרה',

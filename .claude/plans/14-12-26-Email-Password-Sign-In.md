@@ -36,7 +36,7 @@ proves they own the email.
 
 | Situation | What happens |
 |---|---|
-| New email, signs up with a password | Account created unverified. Verification email from our sender. No session until verified. |
+| New email, signs up (name and email only, no password field) | Account created WITHOUT a password, unverified. One email from our sender with a "set your password" link (a password-reset link on that uid, shown on /auth/action as `flow=signup`). Redeeming it sets the chosen password under the policy, marks the address verified and revokes tokens, then signs the person in: proving the mailbox and choosing the password are one step, so nobody can pre-register an address with a password they know. No session before that. Signing up again for an unfinished account resends the link (per-mailbox mail limit applies). |
 | Google user wants a password too | From account settings: fresh Google sign-in, then `linkWithCredential(EmailAuthProvider)`. Same uid, email already verified by Google. |
 | Google user fills the sign-up form with the same email (revised 14 Dec 14:51, Or) | The form says a Google account with this email was found and offers two ways to merge, both ending on the same uid: (a) "Confirm with Google" (one popup, then `linkWithCredential(EmailAuthProvider)` with the typed password, kept only in the browser); (b) "Confirm by email" for people who cannot get into Google (for example stuck on Google's SMS 2-step): we email a one-time link from our sender, and the person sets the password on our /auth/action page (password-reset code on the existing uid). Then Or's note is shown: "your account has been connected to a previously Google-signed account and a password has been added for future alternative sign-in." A password is never attached before one of these proofs. A separate standalone account with the same email is not offered: it needs the project-wide "multiple accounts per email" setting, which splits a person's data across two accounts for every user. |
 | Forgot password | Same reset link; works for both password and Google accounts. |
@@ -49,17 +49,16 @@ proves they own the email.
 2. Provider allow-list in one place: `google.com` and `password`, shared by session POST, GET and `getCurrentUser()`.
    No more inline string checks.
 3. Registration through our server (`POST /api/auth/password/register`, new opId): Admin SDK `getUserByEmail`,
-   then `createUser` or the existing-account email. Same response either way (no enumeration). reCAPTCHA
+   then `createUser` (no password) or the existing-account email. Same response either way (no enumeration). reCAPTCHA
    (our existing Enterprise key, action `auth_register`), per-IP anonymous limit and burst limit.
 4. Password sign-in: Identity Platform reCAPTCHA Enterprise protection for email/password (ENFORCE), plus
    our existing per-IP limits on the session route.
 5. Password policy in Identity Platform (Or, 14 Dec): at least 10 characters with at least one lowercase letter,
    one uppercase letter, one number and one symbol, ENFORCE on sign-up and change; the form shows the four rules
-   live under the line "We care about your information online" (Hebrew copy in the build).
+   live under the line "We care about your information online" (Hebrew copy in the build), where the password is chosen: the /auth/action set-password step and add/change password (not at sign-up, which has no password field).
 6. Fresh login for sensitive steps: keep the 5-minute `auth_time` rule; adding a password needs a fresh Google sign-in.
-7. Verification and reset emails go through **Resend from our domain** (Admin SDK `generateEmailVerificationLink`
-   / `generatePasswordResetLink`), Hebrew templates, and the action link lands on our own page
-   (`/auth/action`) that calls `applyActionCode` / `confirmPasswordReset`. Firebase's default sender is not used.
+7. Sign-up (set your password), merge and reset emails go through **Resend from our domain** (Admin SDK `generatePasswordResetLink` only; there is no separate verification mail or route), Hebrew templates, and the action link lands on our own page
+   (`/auth/action`) that calls `verifyPasswordResetCode` and our server's reset route. Firebase's default sender is not used.
 8. Session cookie, revocation denylist, CSRF and logout stay as they are. Password change or reset revokes refresh
    tokens (`revokeRefreshTokens`) so other sessions end.
 9. Error messages never say whether an email is registered ("email or password incorrect").
@@ -111,3 +110,4 @@ link flows with fake Firebase, opId registry coverage tests updated.
   existing Google account with a confirmation message. Revised: one Google popup confirms ownership before attaching.
 - 14 Dec 2026 14:51 Israel: Or asked about a standalone account when the person does not confirm with Google (a user is stuck on Google's SMS 2-step). Proposed instead: a second merge path by emailed link; standalone same-email accounts would need multiple-accounts-per-email for the whole project.
 - 14 Dec 2026: build started on branch claude/project-thread-ogj3h6 behind runtimeSwitches/passwordSignIn
+- 14 Dec 2026 review fix: account pre-hijacking. Sign-up with a password in the form let anyone register a victim's address with a password they know, and the victim's verification click then verified it. Fixed at the root: sign-up collects name and email only, the account is created without a password, and the password is chosen through the emailed link (`/auth/action?flow=signup`), which also proves the mailbox. The separate verification mail and the resend-verification route are removed (a repeated sign-up resends the link).

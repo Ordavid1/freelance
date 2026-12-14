@@ -1,13 +1,18 @@
 // Firebase builds email action links for ITS hosted handler (`https://<project>.firebaseapp.com/__/auth/action?mode=..&oobCode=..`).
 // We never send that link: the person must land on OUR page, so the one-time code is read out of the generated link and a new URL on
 // the site's own origin is built from it. The caller passes the origin (publicAppOrigin), so no host is written here.
+// Every link we send is a password-reset code (sign-up, merge and forgot-password all end in "choose a password"); no verification-code link exists.
 // Pure: no server-only imports.
 
 export const ACTION_PAGE_PATH = '/auth/action';
-export const ACTION_MODES = ['verifyEmail', 'resetPassword'] as const;
+export const ACTION_MODES = ['resetPassword'] as const;
 export type ActionMode = (typeof ACTION_MODES)[number];
-/** `merge`: the link sets a first password on an account that so far only signs in with Google (the page then shows the merge note). */
-export type ActionFlow = 'merge';
+/**
+ * `merge`: the link sets a first password on an account that so far only signs in with Google (the page then shows the merge note).
+ * `signup`: the link of a new account that has no password yet; choosing one proves the mailbox, and the page then signs the person in.
+ */
+export type ActionFlow = 'merge' | 'signup';
+export const isActionFlow = (value: unknown): value is ActionFlow => value === 'merge' || value === 'signup';
 
 const OOB_CODE = /^[A-Za-z0-9_-]{8,512}$/;
 
