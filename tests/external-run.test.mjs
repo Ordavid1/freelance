@@ -780,6 +780,14 @@ test('cadence anchor: a clean retry close to the anchored time still waits the l
   assert.equal(w.source().nextDueAt, retryStart + HOUR, 'never sooner than the floor after the retry');
 });
 
+test('cadence anchor: an operator "due now" run keeps the anchor, so the daily pull stays at its time', async () => {
+  const anchor = NOW - 3 * HOUR;
+  const w = world({ feed: jobs(1), source: { pollEveryMinutes: 1440, cadenceAnchorAt: anchor, nextDueAt: NOW } });
+  await w.run();
+  assert.equal(w.source().cadenceAnchorAt, anchor);
+  assert.equal(w.source().nextDueAt, anchor + 1435 * 60_000);
+});
+
 test('cadence anchor: two failing retries in a row still schedule from the first start; a clean daily run is unchanged', async () => {
   const w = world({ feed: jobs(1), source: { pollEveryMinutes: 1440 } });
   const first = w.t;

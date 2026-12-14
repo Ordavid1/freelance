@@ -3,6 +3,7 @@
 // set explicitly in the environment: a script must never fall back to a default model or an ambient project.
 import { GoogleGenAI } from '@google/genai';
 import type { ClassifyGenerate } from '../../src/lib/external/classify.ts';
+import { VertexIncompleteError } from '../../src/lib/vertex-incomplete.ts';
 
 export function vertexSettings(): { model: string; project: string; location: string } {
   const model = process.env.VERTEX_MODEL_ID?.trim();
@@ -34,7 +35,8 @@ export function makeScriptGenerate(): { generate: ClassifyGenerate; model: strin
       outputTokens: response.usageMetadata?.candidatesTokenCount, thoughtTokens: response.usageMetadata?.thoughtsTokenCount,
       totalTokens: response.usageMetadata?.totalTokenCount,
     });
-    if (candidate?.finishReason !== 'STOP') throw new Error('Vertex AI did not complete the response');
+    if (candidate?.finishReason !== 'STOP') throw new VertexIncompleteError({ finishReason: candidate?.finishReason, inputTokens: response.usageMetadata?.promptTokenCount,
+      outputTokens: response.usageMetadata?.candidatesTokenCount, thoughtTokens: response.usageMetadata?.thoughtsTokenCount, totalTokens: response.usageMetadata?.totalTokenCount });
     const text = response.text?.trim();
     if (!text) throw new Error('Vertex AI returned an empty response.');
     return JSON.parse(text) as unknown;

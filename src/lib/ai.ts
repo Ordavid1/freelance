@@ -9,23 +9,8 @@ export function isVertexConfigured() {
 
 export type VertexDiagnostics = { responseId?: string; modelVersion?: string; finishReason?: string; inputTokens?: number; outputTokens?: number; thoughtTokens?: number; totalTokens?: number; urls: { url: string; status: string }[] };
 
-/** The model stopped before a complete answer (`finishReason` is not STOP, e.g. MAX_TOKENS). Carries the diagnostics already collected. */
-export class VertexIncompleteError extends Error {
-  readonly finishReason: string | undefined;
-  readonly inputTokens?: number;
-  readonly outputTokens?: number;
-  readonly thoughtTokens?: number;
-  readonly totalTokens?: number;
-  constructor(info: { finishReason?: string; inputTokens?: number; outputTokens?: number; thoughtTokens?: number; totalTokens?: number }) {
-    super('Vertex AI did not complete the response');
-    this.name = 'VertexIncompleteError';
-    this.finishReason = info.finishReason;
-    this.inputTokens = info.inputTokens;
-    this.outputTokens = info.outputTokens;
-    this.thoughtTokens = info.thoughtTokens;
-    this.totalTokens = info.totalTokens;
-  }
-}
+export { VertexIncompleteError } from '@/lib/vertex-incomplete';
+import { VertexIncompleteError } from '@/lib/vertex-incomplete';
 
 export async function generateWithVertex(prompt: string, options: { file?: { mimeType: string; data: string }; urls?: string[]; files?: { mimeType: string; data: string }[]; systemInstruction?: string; responseJsonSchema?: unknown; maxOutputTokens?: number; onDiagnostics?: (diagnostics: VertexDiagnostics) => void } = {}) {
   if (!(await featureEnabled('ai'))) throw new Error('AI generation is temporarily disabled.');

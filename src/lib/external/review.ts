@@ -384,15 +384,10 @@ export async function setSource(db: Firestore, sourceId: string, op: SourceOp, c
       if (!(UNNAMED_EMPLOYER_SETTINGS as readonly string[]).includes(op.value)) return { ok: false, code: 'INVALID_VALUE' };
       const value = op.value as UnnamedEmployerSetting;
       // Computed from the snapshot read inside the transaction, like --cadence, so a pull that finishes meanwhile is not overwritten.
-      // Making the source due now clears the cadence anchor, so the run it starts becomes the new anchor (cadence.ts `cadenceAnchor`).
-      const apply = (current: StoredSource): StoredSource => {
-        const { cadenceAnchorAt: _anchor, ...rest } = current;
-        const movesDue = typeof current.nextDueAt === 'number' && current.nextDueAt > context.now;
-        return {
-          ...(movesDue ? rest : current), unnamedEmployer: value,
-          ...(typeof current.nextDueAt === 'number' ? { nextDueAt: Math.min(current.nextDueAt, context.now) } : {}),
-        };
-      };
+      const apply = (current: StoredSource): StoredSource => ({
+        ...current, unnamedEmployer: value,
+        ...(typeof current.nextDueAt === 'number' ? { nextDueAt: Math.min(current.nextDueAt, context.now) } : {}),
+      });
       change = `unnamed employer: ${value}`;
       if (typeof source.nextDueAt === 'number' && source.nextDueAt > context.now) change += `; next pull due now (was ${new Date(source.nextDueAt).toISOString()})`;
       write = async () => {
