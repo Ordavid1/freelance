@@ -293,7 +293,8 @@ async function runLeased(adapter: SourceAdapter, profile: SourceProfile, source:
       sourcePatch.failures = 0;
       // From the anchor (the start of the last cadence-due run), so neither the run time nor a retry moves the daily time. A shrink and unfinished work retry at the floor.
       const retryAtFloor = plan.reason === 'suspicious-shrink' || summary.deferred > 0 || summary.unclassified > 0 || summary.itemFailures > 0;
-      sourcePatch.nextDueAt = retryAtFloor ? startedAt + intervalMs : nextDueAfterPull(anchorAt, adapter.licence, source);
+      // Never sooner than the licence floor after this run, even when a late retry sits close to the anchored time.
+      sourcePatch.nextDueAt = retryAtFloor ? startedAt + intervalMs : Math.max(startedAt + intervalMs, nextDueAfterPull(anchorAt, adapter.licence, source));
     }
 
     // 5b. age, on every run

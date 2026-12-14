@@ -765,6 +765,21 @@ test('cadence anchor: a daily run with a failure, then a clean retry, is next du
   assert.equal(w.source().nextDueAt, w.t + 1435 * 60_000);
 });
 
+test('cadence anchor: a clean retry close to the anchored time still waits the licence floor', async () => {
+  // 90-minute cadence, 60-minute floor: the anchored time (first + 85 min) is only 25 minutes after the retry.
+  const w = world({ feed: jobs(1), source: { pollEveryMinutes: 90, nextDueAt: NOW } });
+  w.failWith = 'truncated';
+  const first = w.t;
+  await w.run();
+  assert.equal(w.source().nextDueAt, first + HOUR);
+  w.failWith = null;
+  w.t = w.source().nextDueAt;
+  const retryStart = w.t;
+  await w.run();
+  assert.equal(w.source().cadenceAnchorAt, first);
+  assert.equal(w.source().nextDueAt, retryStart + HOUR, 'never sooner than the floor after the retry');
+});
+
 test('cadence anchor: two failing retries in a row still schedule from the first start; a clean daily run is unchanged', async () => {
   const w = world({ feed: jobs(1), source: { pollEveryMinutes: 1440 } });
   const first = w.t;
