@@ -11,8 +11,8 @@ const cls = (over) => ({ ...good, ...over });
 const held = (...reasons) => ({ outcome: 'held', reasons });
 
 test('reason list and the approvable subset', () => {
-  assert.deepEqual([...HOLD_REASONS], ['unclassified', 'classification-failed', 'kind-mismatch', 'out-of-scope', 'market-not-israel', 'anonymous-recipient', 'flagged', 'low-confidence', 'review-required']);
-  assert.deepEqual([...REVIEW_APPROVABLE], ['review-required', 'low-confidence', 'flagged']);
+  assert.deepEqual([...HOLD_REASONS], ['unclassified', 'classification-failed', 'kind-mismatch', 'out-of-scope', 'market-not-israel', 'anonymous-recipient', 'unnamed-employer', 'flagged', 'low-confidence', 'review-required']);
+  assert.deepEqual([...REVIEW_APPROVABLE], ['review-required', 'low-confidence', 'flagged', 'unnamed-employer']);
 });
 
 test('row 1: a suppression skips, whatever else is true', () => {

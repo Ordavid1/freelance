@@ -7,7 +7,8 @@
 import type { Firestore } from 'firebase-admin/firestore';
 import { EXTERNAL_CLASSIFY_PROMPT_VERSION } from './classify.ts';
 import { effectivePollMinutes, isValidPollMinutes, nextDueAfterPull, staleAfterMs } from './cadence.ts';
-import { AUDIT_MODULUS, REVIEW_APPROVABLE, shouldAudit } from './decide.ts';
+import { AUDIT_MODULUS, REVIEW_APPROVABLE, UNNAMED_EMPLOYER_SETTINGS, checkClassificationRules, shouldAudit, unnamedEmployerAllowed } from './decide.ts';
+import type { UnnamedEmployerSetting } from './decide.ts';
 import { meetsThresholds, type EvalMetrics } from './eval.ts';
 import { getAdapter } from './registry.ts';
 import {
@@ -30,8 +31,6 @@ export const MIN_REVIEWED_FOR_AUTOPUBLISH = 25;
 /** The audit sample rule lives in decide.ts; re-exported for the operator tool and the tests. */
 export { AUDIT_MODULUS, shouldAudit };
 
-const INDEPENDENT_KINDS = ['freelance', 'contract', 'project'];
-const REJECT_FLAGS = ['discriminatory', 'scam', 'adult_or_illegal', 'cv_pool', 'spam'];
 const PAUSE_REASONS: readonly PausedReason[] = ['failures', 'reports', 'source-refused', 'licence-invalid', 'manual'];
 
 type Context = { actor: string; now: number; commit?: boolean };
@@ -56,13 +55,17 @@ const auditRef = (db: Firestore) => db.collection(AUDIT_COLLECTION).doc();
 const audit = (actor: string, now: number, action: string, targetId: string, extra: Record<string, unknown> = {}) =>
   ({ actorUid: actorUid(actor), action, targetId, via: 'script', ...extra, createdAt: new Date(now) });
 
-/** Rows 3 to 8 of the decision table, as far as they depend on the stored classification. Approval never re-decides them. */
-function classificationProblem(listing: StoredListing): string | null {
+/**
+ * Rows 3 to 7 of the decision table, as far as they depend on the stored classification: the check itself lives in
+ * decide.ts (one table), and `source` supplies the unnamed-employer setting. Approval never re-decides row 8 onwards.
+ */
+function classificationProblem(listing: StoredListing, source: StoredSource): string | null {
   const c = listing.classification;
   if (!c) return 'NO_CLASSIFICATION';
-  if (c.flags.some((flag) => REJECT_FLAGS.includes(flag))) return 'RULES_FAIL';
-  if (!INDEPENDENT_KINDS.includes(c.kind) || c.category === 'none' || c.market !== 'israel' || !c.recipientNamed) return 'RULES_FAIL';
-  return null;
+  const unnamedAllowed = unnamedEmployerAllowed({
+    setting: source.unnamedEmployer, applyMode: listing.applyMode, sourceUrl: listing.sourceUrl, hosts: getAdapter(listing.sourceId)?.hosts,
+  });
+  return checkClassificationRules(c, { organisation: listing.organisation, unnamedAllowed }).rule ? 'RULES_FAIL' : null;
 }
 
 async function bumpReviewed(db: Firestore, sourceId: string, by: number): Promise<void> {
@@ -132,7 +135,7 @@ export async function approve(db: Firestore, slugs: readonly string[], context: 
       const source = sourceSnap.data() as StoredSource;
       if (source.enabled !== true) return { slug, ok: false, code: 'SOURCE_DISABLED' };
       if (source.pausedReason) return { slug, ok: false, code: 'SOURCE_PAUSED', detail: source.pausedReason };
-      const problem = classificationProblem(listing);
+      const problem = classificationProblem(listing, source);
       if (problem) return { slug, ok: false, code: problem };
       if (listing.expiresAt <= context.now) return { slug, ok: false, code: 'EXPIRED' };
       if (context.commit) {
@@ -312,13 +315,17 @@ export async function resolveReport(db: Firestore, id: string, options: Context 
 
 export type SourceOp =
   | { kind: 'enable' } | { kind: 'disable' } | { kind: 'pause'; reason: string } | { kind: 'resume' } | { kind: 'autoPublish'; on: boolean } | { kind: 'reset-baseline' }
-  | { kind: 'cadence'; minutes: number | 'default' };
+  | { kind: 'cadence'; minutes: number | 'default' }
+  | { kind: 'unnamedEmployer'; value: string };
 
 /**
  * `--enable` creates `externalSources/<id>` when absent (trust 0 / off) and only for a registered adapter. `--resume`
  * clears the pause and the failure count. `--cadence <minutes>|default` sets the pull cadence (an integer from the licence
  * floor to 1440; `default` clears it) and moves `nextDueAt` to the earlier of the current one and the last complete pull
- * plus the new gap, so a faster cadence applies at once and a slower one never pulls early. `--auto-publish on` is REFUSED unless `trust.reviewed >= 25` and the stored
+ * plus the new gap, so a faster cadence applies at once and a slower one never pulls early. `--unnamed-employer review|hold`
+ * sets whether listings that name no employer go on to a person (only where the application is on the source's own site,
+ * and always held `unnamed-employer`); any other value is refused. It changes which listings qualify, so the source
+ * becomes due at once (`nextDueAt = min(current, now)`). `--auto-publish on` is REFUSED unless `trust.reviewed >= 25` and the stored
  * `eval` is for the CURRENT prompt version and meets the thresholds; turning it off is always allowed.
  */
 export async function setSource(db: Firestore, sourceId: string, op: SourceOp, context: Context): Promise<{ ok: true; applied: boolean; change: string } | Refusal> {
@@ -373,6 +380,22 @@ export async function setSource(db: Firestore, sourceId: string, op: SourceOp, c
           tx.set(ref, apply(snapshot.data() as StoredSource).next);
         });
       };
+    } else if (op.kind === 'unnamedEmployer') {
+      if (!(UNNAMED_EMPLOYER_SETTINGS as readonly string[]).includes(op.value)) return { ok: false, code: 'INVALID_VALUE' };
+      const value = op.value as UnnamedEmployerSetting;
+      // Computed from the snapshot read inside the transaction, like --cadence, so a pull that finishes meanwhile is not overwritten.
+      const apply = (current: StoredSource): StoredSource => ({
+        ...current, unnamedEmployer: value,
+        ...(typeof current.nextDueAt === 'number' ? { nextDueAt: Math.min(current.nextDueAt, context.now) } : {}),
+      });
+      change = `unnamed employer: ${value}`;
+      if (typeof source.nextDueAt === 'number' && source.nextDueAt > context.now) change += `; next pull due now (was ${new Date(source.nextDueAt).toISOString()})`;
+      write = async () => {
+        await db.runTransaction(async (tx) => {
+          const snapshot = await tx.get(ref);
+          tx.set(ref, apply(snapshot.data() as StoredSource));
+        });
+      };
     } else if (op.kind === 'reset-baseline') {
       // After a real, lasting shrink of the feed: the next complete pull sets the new size and expires nothing; the one
       // after that expires what left. Without it every later run is "suspicious" again and the reader hides the source.
@@ -411,6 +434,8 @@ export type SourceStats = {
   suppressions: Record<string, number>; openReports: number; trust: { reviewed: number; autoPublish: boolean } | null; paused: string | null; enabled: boolean;
   /** Effective pull cadence in minutes, and when the source's listings stop being shown without a new complete pull (epoch ms). */
   pollEveryMinutes: number | null; visibleUntil: number | null;
+  /** The operator-set unnamed-employer setting; `hold` when absent. */
+  unnamedEmployer: UnnamedEmployerSetting;
 };
 
 /** Counts only: no title, organisation or text of any listing. */
@@ -434,5 +459,6 @@ export async function stats(db: Firestore, sourceId: string): Promise<SourceStat
     trust: source?.trust ?? null, paused: source?.pausedReason ?? null, enabled: source?.enabled === true,
     pollEveryMinutes: adapter ? effectivePollMinutes(adapter.licence, source) : null,
     visibleUntil: adapter && typeof last === 'number' ? last + staleAfterMs(adapter.licence, source) : null,
+    unnamedEmployer: source?.unnamedEmployer === 'review' ? 'review' : 'hold',
   };
 }

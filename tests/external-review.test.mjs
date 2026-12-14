@@ -25,7 +25,7 @@ function setup({ listings = {}, source = storedSource(), extra = {} } = {}) {
 const audits = (db) => Object.values(db.docs('securityAuditEvents'));
 
 test('approve publishes allowed holds, stamps reviewed, counts toward trust and writes an audit record', async () => {
-  assert.deepEqual([...REVIEW_APPROVABLE], ['review-required', 'low-confidence', 'flagged']);
+  assert.deepEqual([...REVIEW_APPROVABLE], ['review-required', 'low-confidence', 'flagged', 'unnamed-employer']);
   const db = setup({ listings: { a: held('a', ['review-required']), b: held('b', ['low-confidence', 'flagged']) } });
   const results = await approve(db, [slugOf('a'), slugOf('b')], ctx);
   assert.deepEqual(results.map((r) => r.ok), [true, true]);

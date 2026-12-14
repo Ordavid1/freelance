@@ -107,3 +107,14 @@ test('report control hands the item and the trigger to onReport', () => {
   assert.equal(calls[0][1], trigger);
   assert.equal(calls[0][0].slug, 'ext:drushimavodot:123');
 });
+
+test('a card with an empty organisation renders no advertiser row (and no empty label)', () => {
+  const html = render(item({ organisation: '' }));
+  const withOrg = render(item());
+  const label = withOrg.match(/<dt>([^<]*)<\/dt><dd dir="auto"><bdi>חברת דוגמה<\/bdi>/)?.[1];
+  assert.ok(label, 'the advertiser row exists when the organisation is named');
+  assert.ok(!html.includes(`<dt>${label}</dt>`), 'the same label is absent without an organisation');
+  assert.ok(!html.includes('חברת דוגמה'));
+  assert.equal((html.match(/<dt>/g) ?? []).length, (withOrg.match(/<dt>/g) ?? []).length - 1, 'exactly one row fewer');
+  assert.ok(html.includes('תל אביב'), 'the other facts still render');
+});

@@ -38,6 +38,8 @@ export type StoredSource = {
   nextDueAt?: number;
   /** Operator-set pull cadence in minutes (floor to 1440); absent means the licence floor. Never from the feed or the model. */
   pollEveryMinutes?: number;
+  /** Operator-set: `review` lets a listing with no named employer through to a person (always held `unnamed-employer`); absent means `hold`. Never from the feed or the model. */
+  unnamedEmployer?: 'hold' | 'review';
   lastRun?: StoredLastRun;
   lastCompletePullAt?: number;
   lastCompleteCount?: number;
