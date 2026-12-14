@@ -114,7 +114,7 @@ resource "google_monitoring_alert_policy" "iam_changes" {
   conditions {
     display_name = "SetIamPolicy, service-account key created or deleted, or custom role changed"
     condition_matched_log {
-      filter = "protoPayload.methodName=(\"SetIamPolicy\" OR \"google.iam.admin.v1.CreateServiceAccountKey\" OR \"google.iam.admin.v1.UploadServiceAccountKey\" OR \"google.iam.admin.v1.DeleteServiceAccountKey\" OR \"google.iam.admin.v1.CreateRole\" OR \"google.iam.admin.v1.UpdateRole\") AND protoPayload.serviceName=(\"cloudresourcemanager.googleapis.com\" OR \"iam.googleapis.com\") AND severity!=ERROR"
+      filter = "(protoPayload.methodName:\"SetIamPolicy\" OR protoPayload.methodName=(\"google.iam.admin.v1.CreateServiceAccountKey\" OR \"google.iam.admin.v1.UploadServiceAccountKey\" OR \"google.iam.admin.v1.DeleteServiceAccountKey\" OR \"google.iam.admin.v1.CreateRole\" OR \"google.iam.admin.v1.UpdateRole\")) AND severity!=ERROR"
     }
   }
   alert_strategy {
