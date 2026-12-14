@@ -68,6 +68,8 @@ export type RunSummary = {
   deferred: number;
   /** Listings left held as `unclassified` with model attempts still left: work a later run finishes. */
   unclassified: number;
+  /** Listings whose processing threw (a Firestore failure on one item): their change was not applied, so a later run must redo them. */
+  itemFailures: number;
   published: number;
   held: number;
   rejected: number;
@@ -88,7 +90,7 @@ const PROFILES: Record<string, SourceProfile> = {
 function emptySummary(sourceId: string): RunSummary {
   return {
     sourceId, status: 'skipped', ok: true, durationMs: 0, pulled: 0, candidates: 0, malformed: 0, duplicates: 0, unchanged: 0,
-    modelCalls: 0, classified: 0, deferred: 0, unclassified: 0, published: 0, held: 0, rejected: 0, expired: 0, errors: 0, swept: 0, skipped: 0,
+    modelCalls: 0, classified: 0, deferred: 0, unclassified: 0, itemFailures: 0, published: 0, held: 0, rejected: 0, expired: 0, errors: 0, swept: 0, skipped: 0,
   };
 }
 
@@ -286,7 +288,7 @@ async function runLeased(adapter: SourceAdapter, profile: SourceProfile, source:
       }
       sourcePatch.failures = 0;
       // From the run start, so the cadence does not drift by the run time. A shrink and unfinished work retry at the floor.
-      const retryAtFloor = plan.reason === 'suspicious-shrink' || summary.deferred > 0 || summary.unclassified > 0;
+      const retryAtFloor = plan.reason === 'suspicious-shrink' || summary.deferred > 0 || summary.unclassified > 0 || summary.itemFailures > 0;
       sourcePatch.nextDueAt = retryAtFloor ? startedAt + intervalMs : nextDueAfterPull(startedAt, adapter.licence, source);
     }
 
@@ -463,7 +465,7 @@ async function processPull(args: ProcessArgs): Promise<{ input: number; output: 
       if (twins.some((t) => t.id !== id)) { summary.duplicates += 1; continue; }
       work.push({ id, candidate, existing: null, baseAttempts: 0 });
     } catch (error) {
-      summary.errors += 1;
+      summary.errors += 1; summary.itemFailures += 1;
       deps.log({ severity: 'WARNING', event: 'external_item_failed', sourceId, message: messageOf(error) });
     }
   }
@@ -489,7 +491,7 @@ async function processPull(args: ProcessArgs): Promise<{ input: number; output: 
         } else summary.errors += 1;
         await finish(w, outcome);
       } catch (error) {
-        summary.errors += 1;
+        summary.errors += 1; summary.itemFailures += 1;
         deps.log({ severity: 'WARNING', event: 'external_item_failed', sourceId, message: messageOf(error) });
       }
     }
@@ -500,7 +502,7 @@ async function processPull(args: ProcessArgs): Promise<{ input: number; output: 
   }
   for (const w of work.slice(next)) {
     try { await finish(w, 'deferred'); summary.deferred += 1; } catch (error) {
-      summary.errors += 1;
+      summary.errors += 1; summary.itemFailures += 1;
       deps.log({ severity: 'WARNING', event: 'external_item_failed', sourceId, message: messageOf(error) });
     }
   }

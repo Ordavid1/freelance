@@ -718,3 +718,23 @@ test('cadence: a week of 10-minute ticks with a few seconds of jitter runs once 
   assert.ok(Math.max(...timeOfDay) - Math.min(...timeOfDay) < 10 * 60_000, JSON.stringify(timeOfDay));
   assert.ok(timeOfDay.every((x) => x < 60_000), 'no drift to a later tick');
 });
+
+test('cadence: an item that failed to process (a Firestore error) is retried at the floor, not a day later', async () => {
+  const w = world({ feed: jobs(2), source: { pollEveryMinutes: 1440 } });
+  const collection = w.db.collection.bind(w.db);
+  let failLookups = true;
+  w.db.collection = (name) => {
+    const ref = collection(name);
+    if (name !== 'externalProjects' || !failLookups) return ref;
+    return new Proxy(ref, { get: (target, prop) => (prop === 'where' ? (field, ...rest) => { if (field === 'fingerprint') throw new Error('firestore unavailable'); return target.where(field, ...rest); } : typeof target[prop] === 'function' ? target[prop].bind(target) : target[prop]) });
+  };
+  const start = w.t;
+  const summary = await w.run();
+  assert.equal(summary.itemFailures, 2);
+  assert.equal(w.source().nextDueAt, start + HOUR);
+  failLookups = false;
+  w.t = w.source().nextDueAt;
+  const again = await w.run();
+  assert.equal(again.itemFailures, 0);
+  assert.equal(w.source().nextDueAt, w.t + 1435 * 60_000);
+});
