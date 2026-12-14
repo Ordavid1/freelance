@@ -43,3 +43,13 @@ import {
   to       = google_firestore_index.product_backlog_status_effort
   id       = "projects/${var.project_id}/databases/(default)/collectionGroups/productBacklog/indexes/${each.key}"
 }
+# Adopt the external listings refresh job that was created with gcloud before Terraform managed it (external-listings.tf).
+import {
+  to = google_service_account.external_ingest
+  id = "projects/${var.project_id}/serviceAccounts/freelance-external-ingest@${var.project_id}.iam.gserviceaccount.com"
+}
+import {
+  for_each = var.engine_image == null ? toset([]) : toset(["external-listings"])
+  to       = google_cloud_scheduler_job.external_listings[0]
+  id       = "projects/${var.project_id}/locations/${var.region}/jobs/freelance-${each.key}"
+}
