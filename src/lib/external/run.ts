@@ -436,6 +436,17 @@ async function processPull(args: ProcessArgs): Promise<{ input: number; output: 
             continue;
           }
         } else if (existing.contentHash === candidate.contentHash && existing.classification && !prefilterHeld) {
+          // Same content: no model call, but re-run the table on the stored answer, because an operator setting
+          // (`unnamedEmployer`, `autoPublish`) may have changed since and can move the listing between held and active.
+          const decision = decide({ candidate, classification: existing.classification, suppressed: false, source: { paused: false, autoPublish, unnamedEmployer, hosts }, existing, classifyAttempts: 0 });
+          const sameState = (decision.outcome === 'active' && existing.status === 'active')
+            || (decision.outcome === 'held' && existing.status === 'held'
+              && JSON.stringify([...decision.reasons].sort()) === JSON.stringify([...(existing.hold?.reasons ?? [])].sort()));
+          if ((decision.outcome === 'active' || decision.outcome === 'held') && !sameState) {
+            const listing = buildListing({ id, autoPublish, candidate, existing, classification: existing.classification, attempts: existing.classifyAttempts, decision, now });
+            if (await put(id, listing)) { if (decision.outcome === 'active') summary.published += 1; else summary.held += 1; }
+            continue;
+          }
           if (await put(id, { ...existing, lastSeenAt: now, expiresAt: Math.min(existing.expiresAt, candidate.expiresAt) })) summary.unchanged += 1;
           continue;
         }

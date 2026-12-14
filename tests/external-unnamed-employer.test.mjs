@@ -253,7 +253,7 @@ test('source --unnamed-employer: never pushes a nextDueAt that is already earlie
 
 // ---- a whole run ----------------------------------------------------------------------------------------------------
 
-function world({ source = {}, feed = [] } = {}) {
+function world({ source = {}, feed = [], recipientNamed = false } = {}) {
   const w = {
     t: NOW, feed, classifyCalls: 0,
     db: createFakeFirestore({ externalSources: { [SRC]: { enabled: true, lease: null, failures: 0, trust: { reviewed: 0, autoPublish: true }, ...source } } }),
@@ -263,7 +263,7 @@ function world({ source = {}, feed = [] } = {}) {
     fetchJson: async () => structuredClone({ total: w.feed.length, limit: 500, offset: 0, next: null, attribution: { name: 'Test Board', url: `https://${HOST}/` }, jobs: w.feed }),
     classify: async () => {
       w.classifyCalls += 1;
-      return { ok: true, classification: { kind: 'freelance', market: 'israel', workMode: 'remote', recipientNamed: false, category: 'marketing', language: 'he', flags: [], confidence: 0.97 }, promptVersion: 'test-v1', model: 'fake-model' };
+      return { ok: true, classification: { kind: 'freelance', market: 'israel', workMode: 'remote', recipientNamed, category: 'marketing', language: 'he', flags: [], confidence: 0.97 }, promptVersion: 'test-v1', model: 'fake-model' };
     },
     now: () => w.t, owner: 'run-1', log: () => {}, revalidate: () => {}, promptVersion: 'test-v1', newId: () => 'run-id',
   });
@@ -337,4 +337,54 @@ test('run: with auto-publish on, a named listing still publishes by itself while
   assert.equal(byId.n1.status, 'active');
   assert.equal(byId.u1.status, 'held');
   assert.deepEqual(byId.u1.hold.reasons, ['unnamed-employer']);
+});
+
+// ---- a setting change re-decides stored listings with the same content ---------------------------------------------------
+
+const placeholderJob = () => unnamedJob({ company: 'חברה חסויה' });
+const patchSource = (w, patch) => w.db.collection('externalSources').doc(SRC).set(patch, { merge: true });
+
+test('run: same content, a placeholder organisation held anonymous-recipient becomes unnamed-employer when the setting turns review, with no model call', async () => {
+  const w = world({ feed: [placeholderJob()] });
+  await w.run();
+  assert.deepEqual(w.listings()[0].hold.reasons, ['anonymous-recipient']);
+  assert.equal(w.classifyCalls, 1);
+  await patchSource(w, { unnamedEmployer: 'review' });
+  w.t += 61 * MIN;
+  const summary = await w.run();
+  assert.equal(w.classifyCalls, 1, 'no new model call');
+  assert.equal(summary.modelCalls, 0);
+  assert.equal(w.listings()[0].status, 'held');
+  assert.deepEqual(w.listings()[0].hold.reasons, ['unnamed-employer']);
+});
+
+test('run: same content, an approved placeholder-organisation listing goes back to held anonymous-recipient, mark cleared, when the setting turns hold', async () => {
+  const w = world({ source: { unnamedEmployer: 'review' }, feed: [placeholderJob()] });
+  await w.run();
+  assert.deepEqual(w.listings()[0].hold.reasons, ['unnamed-employer']);
+  assert.equal((await approve(w.db, [`ext:${SRC}:u1`], { actor: 'or', now: w.t, commit: true }))[0].ok, true);
+  assert.equal(w.listings()[0].status, 'active');
+  assert.ok(w.listings()[0].reviewed);
+  await patchSource(w, { unnamedEmployer: 'hold' });
+  w.t += 61 * MIN;
+  await w.run();
+  assert.equal(w.classifyCalls, 1);
+  assert.equal(w.listings()[0].status, 'held');
+  assert.deepEqual(w.listings()[0].hold.reasons, ['anonymous-recipient']);
+  assert.equal(w.listings()[0].reviewed, null);
+});
+
+test('run: an unchanged named active listing stays unchanged and is not rewritten', async () => {
+  const w = world({ feed: [unnamedJob({ company: 'חברת דוגמה' })], recipientNamed: true });
+  await w.run();
+  assert.equal(w.listings()[0].status, 'active');
+  const before = structuredClone(w.listings()[0]);
+  w.t += 61 * MIN;
+  const summary = await w.run();
+  assert.equal(summary.unchanged, 1);
+  assert.equal(summary.published, 0);
+  assert.equal(summary.held, 0);
+  assert.equal(w.classifyCalls, 1);
+  assert.deepEqual({ ...w.listings()[0], lastSeenAt: 0 }, { ...before, lastSeenAt: 0 });
+  assert.equal(w.listings()[0].lastSeenAt, w.t, 'only lastSeenAt moves');
 });
