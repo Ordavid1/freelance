@@ -47,3 +47,17 @@ export function nextDueAfterPull(startedAt: number, licence: Floor, source: Cade
   const gap = pollMs > floorMs ? Math.max(floorMs, pollMs - DUE_SLACK_MS) : floorMs;
   return startedAt + gap;
 }
+
+/**
+ * The anchor a run started at `startedAt` schedules from. The anchor is the start of the last run that was due by the
+ * cadence. A run that starts before `anchor + cadence gap` can only be a retry (failure backoff, shrink or unfinished
+ * work at the floor), so it keeps the stored anchor; a clean retry then schedules from the anchor, not from its own start,
+ * and the daily time does not drift. Otherwise the run is itself cadence-due and becomes the new anchor. That also covers
+ * a missing anchor (first run, or cleared by an operator "due now") and an anchor whose cadence is already in the past
+ * (a long backoff): the run re-anchors at its own start. The next due time from a kept anchor is always after `startedAt`.
+ */
+export function cadenceAnchor(startedAt: number, licence: Floor, source: (CadenceSource & { cadenceAnchorAt?: number }) | null | undefined): number {
+  const anchor = source?.cadenceAnchorAt;
+  if (typeof anchor !== 'number' || !Number.isFinite(anchor) || anchor > startedAt) return startedAt;
+  return startedAt < nextDueAfterPull(anchor, licence, source) ? anchor : startedAt;
+}

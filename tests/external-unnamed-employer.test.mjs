@@ -388,3 +388,14 @@ test('run: an unchanged named active listing stays unchanged and is not rewritte
   assert.deepEqual({ ...w.listings()[0], lastSeenAt: 0 }, { ...before, lastSeenAt: 0 });
   assert.equal(w.listings()[0].lastSeenAt, w.t, 'only lastSeenAt moves');
 });
+
+test('source --unnamed-employer: making the source due clears the cadence anchor; a source already due keeps it', async () => {
+  const db = setup({ source: due({ cadenceAnchorAt: NOW - 10 * MIN }) });
+  await setSource(db, SRC, { kind: 'unnamedEmployer', value: 'review' }, ctx);
+  assert.equal('cadenceAnchorAt' in sourceDoc(db), false);
+  assert.equal(sourceDoc(db).nextDueAt, NOW);
+
+  const retrying = setup({ source: due({ nextDueAt: NOW - 5 * MIN, cadenceAnchorAt: NOW - 70 * MIN }) });
+  await setSource(retrying, SRC, { kind: 'unnamedEmployer', value: 'review' }, ctx);
+  assert.equal(sourceDoc(retrying).cadenceAnchorAt, NOW - 70 * MIN);
+});

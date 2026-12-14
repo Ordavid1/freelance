@@ -689,6 +689,7 @@ test('cadence: unfinished work (deferred or unclassified with attempts left) is 
   assert.equal(deferred.source().nextDueAt, start + HOUR);
 
   const failing = world({ feed: jobs(1), source: { pollEveryMinutes: 1440 } });
+  const anchor = failing.t;
   failing.failWith = 'unavailable';
   for (let attempt = 1; attempt <= 2; attempt += 1) {
     const at = failing.t;
@@ -697,11 +698,10 @@ test('cadence: unfinished work (deferred or unclassified with attempts left) is 
     assert.equal(failing.source().nextDueAt, at + HOUR, `attempt ${attempt} retries at the floor`);
     failing.t = failing.source().nextDueAt;
   }
-  const at = failing.t;
   const last = await failing.run();
   assert.deepEqual(failing.listing('j1').hold.reasons, ['classification-failed']);
   assert.equal(last.unclassified, 0);
-  assert.equal(failing.source().nextDueAt, at + 1435 * 60_000, 'exhausted attempts no longer count as unfinished');
+  assert.equal(failing.source().nextDueAt, anchor + 1435 * 60_000, 'exhausted attempts no longer count as unfinished; the retry schedules from the anchor');
 });
 
 test('cadence: a week of 10-minute ticks with a few seconds of jitter runs once a day at the same time of day', async () => {
@@ -736,5 +736,85 @@ test('cadence: an item that failed to process (a Firestore error) is retried at 
   w.t = w.source().nextDueAt;
   const again = await w.run();
   assert.equal(again.itemFailures, 0);
+  assert.equal(w.source().nextDueAt, start + 1435 * 60_000, 'the clean retry schedules from the first run start (the anchor)');
+});
+
+test('cadence anchor: a daily run with a failure, then a clean retry, is next due at the first start + 1435 minutes', async () => {
+  const w = world({ feed: jobs(2), source: { pollEveryMinutes: 1440, nextDueAt: NOW } });
+  w.failWith = 'truncated';
+  const first = w.t;
+  await w.run();
+  assert.equal(w.source().cadenceAnchorAt, first);
+  assert.equal(w.source().nextDueAt, first + HOUR);
+  const failed = w.logged('external_classify_failed');
+  assert.equal(failed.length, 1);
+  assert.deepEqual(failed[0].reasons, { truncated: 2 });
+  assert.equal(failed[0].failed, 2);
+
+  w.failWith = null;
+  w.t = w.source().nextDueAt;
+  const retry = await w.run();
+  assert.equal(retry.unclassified, 0);
+  assert.equal(w.source().cadenceAnchorAt, first, 'the retry keeps the anchor');
+  assert.equal(w.source().nextDueAt, first + 1435 * 60_000);
+
+  // the next day's run starts there (a few seconds late) and becomes the new anchor
+  w.t = w.source().nextDueAt + 4000;
+  await w.run();
+  assert.equal(w.source().cadenceAnchorAt, w.t);
   assert.equal(w.source().nextDueAt, w.t + 1435 * 60_000);
+});
+
+test('cadence anchor: two failing retries in a row still schedule from the first start; a clean daily run is unchanged', async () => {
+  const w = world({ feed: jobs(1), source: { pollEveryMinutes: 1440 } });
+  const first = w.t;
+  w.failWith = 'error';
+  await w.run();
+  w.t = w.source().nextDueAt;
+  await w.run();
+  assert.equal(w.source().nextDueAt, w.t + HOUR, 'a failing retry is still floor based');
+  assert.equal(w.source().cadenceAnchorAt, first);
+  w.failWith = null;
+  w.t = w.source().nextDueAt;
+  await w.run();
+  assert.equal(w.source().nextDueAt, first + 1435 * 60_000);
+
+  const clean = world({ feed: jobs(2), source: { pollEveryMinutes: 1440 } });
+  const start = clean.t;
+  await clean.run();
+  assert.equal(clean.source().cadenceAnchorAt, start);
+  assert.equal(clean.source().nextDueAt, start + 1435 * 60_000);
+});
+
+test('cadence anchor: a retry that runs after the anchor cadence has passed (long backoff) re-anchors at its own start; failure backoff is unchanged', async () => {
+  const w = world({ feed: jobs(1), source: { pollEveryMinutes: 1440, cadenceAnchorAt: NOW - 2 * DAY, nextDueAt: NOW - HOUR } });
+  const start = w.t;
+  await w.run();
+  assert.equal(w.source().cadenceAnchorAt, start);
+  assert.equal(w.source().nextDueAt, start + 1435 * 60_000);
+
+  const failing = world({ feed: jobs(1), source: { pollEveryMinutes: 1440 } });
+  failing.fetchError = new Error('boom');
+  const first = failing.t;
+  const waits = [];
+  for (let i = 0; i < 2; i += 1) {
+    const before = failing.t;
+    await failing.run();
+    waits.push(failing.source().nextDueAt - before);
+    failing.t = failing.source().nextDueAt;
+  }
+  assert.deepEqual(waits, [2 * HOUR, 4 * HOUR]);
+  assert.equal(failing.source().cadenceAnchorAt, first, 'backoff runs keep the anchor');
+});
+
+test('classify failures are counted per reason in the external_classify_failed line', async () => {
+  const w = world({ feed: jobs(3) });
+  const reasons = ['truncated', 'error', 'truncated'];
+  const deps = w.deps();
+  deps.classify = async () => ({ ok: false, reason: reasons.shift() });
+  await runSource(adapter, deps);
+  const [line] = w.logged('external_classify_failed');
+  assert.deepEqual(line.reasons, { truncated: 2, error: 1 });
+  assert.equal(line.failed, 3);
+  assert.equal(line.calls, 3);
 });

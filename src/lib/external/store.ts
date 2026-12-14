@@ -36,6 +36,8 @@ export type StoredSource = {
   pausedReason?: PausedReason;
   lease?: StoredLease | null;
   nextDueAt?: number;
+  /** Start of the last run that was due by the cadence; retries keep it so the daily time does not drift (cadence.ts `cadenceAnchor`). */
+  cadenceAnchorAt?: number;
   /** Operator-set pull cadence in minutes (floor to 1440); absent means the licence floor. Never from the feed or the model. */
   pollEveryMinutes?: number;
   /** Operator-set: `review` lets a listing with no named employer through to a person (always held `unnamed-employer`); absent means `hold`. Never from the feed or the model. */
