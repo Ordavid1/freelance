@@ -6,7 +6,7 @@
 //   node --experimental-transform-types scripts/external/review.ts reject <slug...> | restore <slug> | remove <slug> --reason "..."
 //   node --experimental-transform-types scripts/external/review.ts reports | resolve-report <id> --action remove|dismiss | stats
 //   node --experimental-transform-types scripts/external/review.ts audit <slug...> --result ok|bad
-//   node --experimental-transform-types scripts/external/review.ts source <id> --enable|--disable|--pause <reason>|--resume|--reset-baseline|--auto-publish on|off
+//   node --experimental-transform-types scripts/external/review.ts source <id> --enable|--disable|--pause <reason>|--resume|--reset-baseline|--auto-publish on|off|--cadence <minutes>|default
 //
 // Dry run by default: decisions are checked and described; only `--commit --actor <name>` writes. `list` prints to the
 // terminal only and has no option to write a file: listing text must never land in a repository path.
@@ -19,7 +19,7 @@ const USAGE = [
   '  list [--status held|active] [--reason <code>] [--audit]   approve <slug...>   reject <slug...>   restore <slug>',
   '  remove <slug> --reason "..."   reports   resolve-report <id> --action remove|dismiss   stats',
   '  audit <slug...> --result ok|bad   (bad removes the listing and turns auto-publish off)',
-  '  source <id> --enable | --disable | --pause <reason> | --resume | --reset-baseline | --auto-publish on|off',
+  '  source <id> --enable | --disable | --pause <reason> | --resume | --reset-baseline | --auto-publish on|off | --cadence <minutes>|default',
 ].join('\n');
 function usageFail(message: string): never { return fail(`${message}\n${USAGE}`); }
 
@@ -29,7 +29,7 @@ function parseArguments(argv: string[]) {
   if (!command || command.startsWith('--')) return usageFail('A subcommand is required.');
   const positionals: string[] = [];
   const optionArgs: string[] = [];
-  const valueOptions = ['project', 'source', 'actor', 'status', 'reason', 'action', 'pause', 'auto-publish', 'result'];
+  const valueOptions = ['project', 'source', 'actor', 'status', 'reason', 'action', 'pause', 'auto-publish', 'result', 'cadence'];
   for (let index = 0; index < rest.length; index++) {
     const argument = rest[index]!;
     if (argument.startsWith('--')) {
@@ -81,7 +81,12 @@ async function main() {
       if (value !== 'on' && value !== 'off') usageFail('--auto-publish takes on or off.');
       ops.push({ kind: 'autoPublish', on: value === 'on' });
     }
-    if (ops.length !== 1) usageFail('source needs exactly one of --enable, --disable, --pause <reason>, --resume, --reset-baseline, --auto-publish on|off.');
+    if (values.has('cadence')) {
+      const value = values.get('cadence')!;
+      if (value !== 'default' && !/^[0-9]+$/.test(value)) usageFail('--cadence takes a whole number of minutes or default.');
+      ops.push({ kind: 'cadence', minutes: value === 'default' ? 'default' : Number(value) });
+    }
+    if (ops.length !== 1) usageFail('source needs exactly one of --enable, --disable, --pause <reason>, --resume, --reset-baseline, --auto-publish on|off, --cadence <minutes>|default.');
     sourceOp = ops[0];
   }
   if (!getAdapter(sourceId)) usageFail(`Unknown source: ${sourceId}`);
