@@ -61,6 +61,10 @@ export const passwordCopy = {
     resetDoneTitle: 'הסיסמה נשמרה',
     resetDoneBody: 'כל ההתחברויות הקודמות לחשבון נותקו. אפשר להתחבר עם הסיסמה החדשה.',
     toSignIn: 'להתחברות',
+    // Answers of the reset route once the code is spent (the password is saved in every one of them).
+    savedSignIn: 'הסיסמה נשמרה. אפשר להתחבר איתה.',
+    savedSessionsNotEnded: 'הסיסמה נשמרה. אפשר להתחבר איתה, אך לא הצלחנו לנתק את שאר ההתחברויות לחשבון. כדי לנתק אותן, שנו את הסיסמה שוב.',
+    savedVerifyPending: 'הסיסמה נשמרה, אך לא הצלחנו לרשום את אימות הכתובת. בקשו קישור חדש דרך "שכחתי סיסמה" כדי להשלים.',
   },
 
   // Account settings

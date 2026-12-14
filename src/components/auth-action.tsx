@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
-import { trackPasswordSignUp } from '@/lib/analytics';
+import { trackPasswordLogin, trackPasswordSignUp } from '@/lib/analytics';
 import { createSiteSession, postPasswordApi } from '@/lib/auth/client-session';
 import { getClientAuth } from '@/lib/auth/firebase-client';
 import { isActionMode, isOobCode } from '@/lib/auth/action-links';
@@ -16,13 +16,14 @@ type State =
   | { step: 'invalid' }
   | { step: 'reset'; email: string }
   | { step: 'signing-in' }
-  | { step: 'done'; signInFailed?: boolean };
+  | { step: 'done'; signInFailed?: boolean; notice?: string };
 
 /**
  * Handles the one kind of link we email: a password-reset code (`resetPassword`: verifyPasswordResetCode, then the new password goes to our
  * server, which checks the policy, redeems the code, verifies the address and ends the account's other sign-ins). The `flow` says what the link is for:
  * - `signup`: a new account that has no password yet. Choosing one here proves the mailbox AND sets the password, then the person is signed in
- *   (password sign-in, site session) and GA4 `sign_up` fires. Nobody but the mailbox owner can ever choose the password.
+ *   (password sign-in, site session) and GA4 `sign_up` fires only when the server says the account had no password before (`firstSignUp`; the
+ *   query param is just a display hint), `login` otherwise. Nobody but the mailbox owner can ever choose the password.
  * - `merge`: the Google-account merge; the same step, followed by the merge note.
  * - none: a plain password reset.
  */
@@ -49,7 +50,7 @@ export function ActionHandler({ mode, oobCode, flow }: { mode: string; oobCode: 
   }, [mode, oobCode]);
 
   // After the password was saved on a sign-up link: sign in with it and open the site session. A failure here never loses the account.
-  async function signInAfterSignUp(email: string, chosen: string) {
+  async function signInAfterSignUp(email: string, chosen: string, firstSignUp: boolean) {
     setState({ step: 'signing-in' });
     try {
       const [sdk, client] = await Promise.all([import('@firebase/auth'), getClientAuth()]);
@@ -57,7 +58,7 @@ export function ActionHandler({ mode, oobCode, flow }: { mode: string; oobCode: 
       const credential = await sdk.signInWithEmailAndPassword(client.auth, email, chosen);
       await createSiteSession(credential.user);
       await sdk.signOut(client.auth);
-      trackPasswordSignUp();
+      if (firstSignUp) trackPasswordSignUp(); else await trackPasswordLogin();
       window.location.assign('/');
     } catch { setState({ step: 'done', signInFailed: true }); }
   }
@@ -73,7 +74,10 @@ export function ActionHandler({ mode, oobCode, flow }: { mode: string; oobCode: 
       if (ok) {
         const chosen = password;
         setPassword(''); setConfirm('');
-        if (signup) await signInAfterSignUp(state.email, chosen); else setState({ step: 'done' });
+        // The password is saved. The server says whether the address could be verified (no sign-in without it) and whether other sign-ins ended.
+        const notice = data.verified === false || data.sessionsEnded === false ? String(data.message || '') || undefined : undefined;
+        if (signup && data.verified !== false) await signInAfterSignUp(state.email, chosen, data.firstSignUp === true);
+        else setState({ step: 'done', notice });
         return;
       }
       if (data.code === 'INVALID_CODE') { setState({ step: 'invalid' }); return; }
@@ -99,6 +103,6 @@ export function ActionHandler({ mode, oobCode, flow }: { mode: string; oobCode: 
     {state.step === 'signing-in' && <p role="status">{copy.action.signupSigningIn}</p>}
     {state.step === 'done' && (state.signInFailed
       ? <><h2>{copy.action.resetDoneTitle}</h2><p>{copy.action.signupSignInFailed}</p>{toSignIn}</>
-      : <><h2>{copy.action.resetDoneTitle}</h2><p>{copy.action.resetDoneBody}</p>{flow === 'merge' && <p className={styles.note}>{copy.mergedNote}</p>}{toSignIn}</>)}
+      : <><h2>{copy.action.resetDoneTitle}</h2><p>{state.notice ?? copy.action.resetDoneBody}</p>{flow === 'merge' && <p className={styles.note}>{copy.mergedNote}</p>}{toSignIn}</>)}
   </section>;
 }

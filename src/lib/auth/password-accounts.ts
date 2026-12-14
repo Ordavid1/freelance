@@ -7,6 +7,7 @@ import { ourActionLink, type ActionFlow, type ActionMode } from './action-links'
 import { auditPasswordEvent } from './audit';
 import { buildAuthMail, type AuthMailKind } from './auth-mail';
 import { sendAuthMail } from './auth-mail-send';
+import { errorMessage, logFailure } from '@/lib/observability/failure-log';
 
 // Server side of email-and-password sign-in: every operation that creates or changes a password account goes through here, so the
 // routes stay thin and the rules (one account per email, mail from our domain, links to our page) live in one place.
@@ -101,22 +102,20 @@ export async function requestPasswordReset(emailInput: string, origin: string): 
   else await sendActionMail(googleOnly ? 'googleMerge' : 'resetPassword', user, origin, googleOnly ? 'auth.password.merge_mail_sent' : 'auth.password.reset_mail_sent');
 }
 
-export type ResetResult = { ok: true } | { ok: false; reason: 'invalid-code' | 'weak-password' | 'unavailable' };
+export type ResetResult =
+  | { ok: true; firstSignUp: boolean; verified: boolean; sessionsEnded: boolean }
+  | { ok: false; reason: 'invalid-code' | 'weak-password' | 'unavailable' };
 
-/**
- * Redeems an emailed reset code with the new password (already checked against the policy by the caller), then ends every other sign-in
- * of the account: the refresh tokens are revoked, which also invalidates its session cookies. Redeeming the code proves the mailbox, so
- * the address is marked verified (a Google-only account gains its password here).
- */
-export async function confirmPasswordReset(oobCode: string, newPassword: string): Promise<ResetResult> {
-  const apiKey = process.env.FIREBASE_WEB_API_KEY?.trim();
-  if (!apiKey) return { ok: false, reason: 'unavailable' };
-  let email: string;
+type ToolkitAnswer = { ok: true; email: string } | { ok: false; reason: 'invalid-code' | 'weak-password' | 'unavailable' };
+
+// One accounts:resetPassword call. With only the code it merely looks the code up (the email it belongs to) and spends nothing; with a
+// new password it redeems the code.
+async function resetPasswordCall(apiKey: string, payload: { oobCode: string; newPassword?: string }): Promise<ToolkitAnswer> {
   try {
     const response = await fetch(`${IDENTITY_TOOLKIT}/accounts:resetPassword?key=${encodeURIComponent(apiKey)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ oobCode, newPassword }),
+      body: JSON.stringify(payload),
       signal: AbortSignal.timeout(10_000),
     });
     const data = await response.json().catch(() => ({})) as { email?: unknown; error?: { message?: unknown } };
@@ -126,16 +125,64 @@ export async function confirmPasswordReset(oobCode: string, newPassword: string)
       return { ok: false, reason: /OOB_CODE|INVALID_|EXPIRED/.test(code) ? 'invalid-code' : 'unavailable' };
     }
     if (typeof data.email !== 'string') return { ok: false, reason: 'unavailable' };
-    email = data.email;
+    return { ok: true, email: data.email };
   } catch {
     return { ok: false, reason: 'unavailable' };
   }
-  const user = await findUserByEmail(email.toLowerCase());
-  if (!user) return { ok: true };
-  if (!user.emailVerified) await adminAuth().updateUser(user.uid, { emailVerified: true });
-  await adminAuth().revokeRefreshTokens(user.uid);
-  await auditPasswordEvent('auth.password.reset', user.uid);
-  return { ok: true };
+}
+
+// Runs one step of the post-redemption tail; a failure is logged with its stage and reported as false, never thrown.
+async function tailStep(stage: string, step: () => Promise<unknown>): Promise<boolean> {
+  try { await step(); return true; } catch (error) {
+    logFailure('password_reset_tail_failed', { stage, message: errorMessage(error) });
+    return false;
+  }
+}
+
+/**
+ * Redeems an emailed reset code with the new password (already checked against the policy by the caller), then ends every other sign-in
+ * of the account: the refresh tokens are revoked, which also invalidates its session cookies. Redeeming the code proves the mailbox, so
+ * the address is marked verified (a Google-only account gains its password here).
+ *
+ * Once the code is spent the password IS saved, so nothing after that point may throw: each tail step is logged by stage and reported in
+ * the result (`verified`: the address could be marked verified, after one retry; `sessionsEnded`: other sign-ins were revoked), and the
+ * route turns that into a clear message. `firstSignUp` is true when the account had no sign-in method (so no password provider) before this reset (read before
+ * the code is spent, because redeeming it adds the provider); it is the server's word for GA4 `sign_up`.
+ */
+export async function confirmPasswordReset(oobCode: string, newPassword: string): Promise<ResetResult> {
+  const apiKey = process.env.FIREBASE_WEB_API_KEY?.trim();
+  if (!apiKey) return { ok: false, reason: 'unavailable' };
+  // Look the code up first (spends nothing) to learn the account before the reset adds its password provider.
+  const lookup = await resetPasswordCall(apiKey, { oobCode });
+  if (!lookup.ok) return lookup;
+  let user: UserRecord | null = null;
+  let lookedUp = true;
+  try { user = await findUserByEmail(lookup.email.toLowerCase()); } catch (error) {
+    lookedUp = false;
+    logFailure('password_reset_tail_failed', { stage: 'find_user_before', message: errorMessage(error) });
+  }
+  // A sign-up account has no sign-in method at all yet; a Google-only account gaining a password is a merge, not a new account.
+  const firstSignUp = !!user && user.providerData.length === 0;
+  const redeemed = await resetPasswordCall(apiKey, { oobCode, newPassword });
+  if (!redeemed.ok) return redeemed;
+
+  // The code is spent: the password is saved. From here on, report instead of throwing.
+  if (!user && !lookedUp) {
+    try { user = await findUserByEmail(redeemed.email.toLowerCase()); } catch (error) {
+      logFailure('password_reset_tail_failed', { stage: 'find_user', message: errorMessage(error) });
+      return { ok: true, firstSignUp: false, verified: false, sessionsEnded: false };
+    }
+  }
+  if (!user) return { ok: true, firstSignUp: false, verified: true, sessionsEnded: true };
+  const uid = user.uid;
+  let verified = user.emailVerified;
+  if (!verified) {
+    verified = await tailStep('verify_email', () => adminAuth().updateUser(uid, { emailVerified: true }))
+      || await tailStep('verify_email_retry', () => adminAuth().updateUser(uid, { emailVerified: true }));
+  }
+  const sessionsEnded = await tailStep('end_sessions', () => adminAuth().revokeRefreshTokens(uid));
+  await tailStep('audit', () => auditPasswordEvent('auth.password.reset', uid));
+  return { ok: true, firstSignUp, verified, sessionsEnded };
 }
 
 /** Methods the account currently has, for the settings screen. */

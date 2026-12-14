@@ -370,9 +370,62 @@ test('reset: the policy is enforced on the server, the code is redeemed there an
   const ok = await POST(post('/api/auth/password/reset', { oobCode: 'AbC123_-xyZ987', password: 'Abcdefgh1!' }));
   assert.equal(ok.status, 200);
   assert.match(w.calls.fetches[0][0], /accounts:resetPassword\?key=web-key$/);
-  assert.deepEqual(w.calls.fetches[0][1], { oobCode: 'AbC123_-xyZ987', newPassword: 'Abcdefgh1!' });
+  assert.deepEqual(w.calls.fetches[0][1], { oobCode: 'AbC123_-xyZ987' }, 'the code is looked up first, spending nothing');
+  assert.deepEqual(w.calls.fetches[1][1], { oobCode: 'AbC123_-xyZ987', newPassword: 'Abcdefgh1!' });
+  const answer = await ok.json();
+  assert.equal(answer.firstSignUp, false, 'a Google-only account gaining a password is a merge, not a first sign-up');
   assert.deepEqual(w.calls.revoked, ['uid-1']);
   assert.deepEqual(plain(w.calls.updated), [['uid-1', { emailVerified: true }]], 'redeeming the code proves the mailbox');
+  assert.deepEqual(plain(answer), { ok: true, firstSignUp: false, verified: true, sessionsEnded: true, message: copyModule.passwordCopy.action.savedSignIn });
+});
+
+const resetBody = { oobCode: 'AbC123_-xyZ987', password: 'Abcdefgh1!' };
+const quietly = async (fn) => { const original = console.error; const lines = []; console.error = (line) => lines.push(JSON.parse(line)); try { return { result: await fn(), lines }; } finally { console.error = original; } };
+
+test('reset: the server reports a first sign-up only for an account that had no sign-in method before', async () => {
+  const pending = world({ users: [{ email: 'person@example.com', emailVerified: false, providerData: [] }] });
+  const first = await (await pending.load('src/app/api/auth/password/reset/route.ts').POST(post('/api/auth/password/reset', resetBody))).json();
+  assert.equal(first.firstSignUp, true);
+  const existing = world({ users: [{ ...PASSWORD_USER, email: 'person@example.com' }] });
+  assert.equal((await (await existing.load('src/app/api/auth/password/reset/route.ts').POST(post('/api/auth/password/reset', resetBody))).json()).firstSignUp, false);
+  // A tampered flow=signup query cannot matter: the client has no say in the answer, and an unknown account is never a first sign-up.
+  const unknown = world();
+  assert.equal((await (await unknown.load('src/app/api/auth/password/reset/route.ts').POST(post('/api/auth/password/reset', { ...resetBody, flow: 'signup' }))).json()).firstSignUp, false);
+});
+
+test('reset: a failed verification update is retried once, then logged and answered with the clear "use forgot password" message', async () => {
+  const flaky = world({ users: [{ email: 'person@example.com', emailVerified: false, providerData: [] }] });
+  let attempts = 0;
+  const update = flaky.admin.updateUser;
+  flaky.admin.updateUser = async (uid, patch) => { attempts += 1; if (attempts === 1) throw new Error('blip'); return update(uid, patch); };
+  const { result, lines } = await quietly(() => flaky.load('src/app/api/auth/password/reset/route.ts').POST(post('/api/auth/password/reset', resetBody)));
+  assert.equal(result.status, 200);
+  assert.equal(attempts, 2, 'one retry');
+  assert.deepEqual(lines.map((line) => line.stage), ['verify_email']);
+  assert.equal((await result.json()).verified, true);
+  assert.deepEqual(flaky.calls.revoked, ['uid-1']);
+
+  const broken = world({ users: [{ email: 'person@example.com', emailVerified: false, providerData: [] }] });
+  broken.admin.updateUser = async () => { throw new Error('down'); };
+  broken.admin.revokeRefreshTokens = async () => { throw new Error('revoke down'); };
+  const out = await quietly(() => broken.load('src/app/api/auth/password/reset/route.ts').POST(post('/api/auth/password/reset', resetBody)));
+  assert.equal(out.result.status, 200, 'the password is saved, so never a 500');
+  const answer = await out.result.json();
+  assert.equal(answer.verified, false);
+  assert.equal(answer.sessionsEnded, false);
+  assert.equal(answer.message, copyModule.passwordCopy.action.savedVerifyPending);
+  assert.ok(out.lines.every((line) => line.event === 'password_reset_tail_failed' && line.severity === 'ERROR'));
+  assert.deepEqual(out.lines.map((line) => line.stage), ['verify_email', 'verify_email_retry', 'end_sessions']);
+});
+
+test('reset: a failing account lookup after the code is spent is logged and answered as saved, not a 500', async () => {
+  const w = world({ users: [{ ...PASSWORD_USER, email: 'person@example.com' }] });
+  w.admin.getUserByEmail = async () => { throw new Error('lookup down'); };
+  const out = await quietly(() => w.load('src/app/api/auth/password/reset/route.ts').POST(post('/api/auth/password/reset', resetBody)));
+  assert.equal(out.result.status, 200);
+  const answer = await out.result.json();
+  assert.deepEqual([answer.verified, answer.firstSignUp, answer.message], [false, false, copyModule.passwordCopy.action.savedVerifyPending]);
+  assert.deepEqual(out.lines.map((line) => line.stage), ['find_user_before', 'find_user']);
 });
 
 test('reset: an expired or used code is reported as an invalid link, an outage as unavailable', async () => {
@@ -572,6 +625,8 @@ test('the sign-up form has no password field; the set-password step shows the ru
   assert.match(action, /signInWithEmailAndPassword/);
   assert.match(action, /createSiteSession/);
   assert.match(action, /trackPasswordSignUp\(\)/);
+  assert.match(action, /if \(firstSignUp\) trackPasswordSignUp\(\); else await trackPasswordLogin\(\)/, 'sign_up only when the server says so');
+  assert.match(action, /data\.firstSignUp === true/);
   assert.doesNotMatch(action, /applyActionCode|verifyEmail/);
 });
 
