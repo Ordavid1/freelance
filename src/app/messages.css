@@ -65,42 +65,57 @@
   box-shadow: 0 8px 28px #20243808;
 }
 
+/* One slim row: back link, name with the project title beside it, and the block control. */
 .chat-thread-header {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 4px 18px;
+  gap: 4px 14px;
   flex: 0 0 auto;
-  padding: 14px 20px;
+  padding: 9px 16px;
   border-bottom: 1px solid #edf0ea;
 }
 
 .chat-thread-header .back-to-chat {
   justify-self: start;
-  grid-column: 1 / -1;
-  padding: 0 0 4px;
+  padding: 0;
   border: 0;
   background: transparent;
   color: var(--pine);
   font: inherit;
+  font-size: 13px;
+  white-space: nowrap;
   cursor: pointer;
 }
 
+.chat-thread-header .back-to-chat .back-label {
+  display: inline;
+  margin: 0;
+  font-size: inherit;
+}
+
 .chat-thread-title {
+  display: flex;
+  align-items: baseline;
+  gap: 4px 10px;
   min-width: 0;
 }
 
 .chat-thread-title h2 {
+  flex: 0 1 auto;
   overflow: hidden;
   margin: 0;
-  font-size: 17px;
+  font-size: 15px;
   line-height: 1.4;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .chat-thread-title p {
+  flex: 1 1 0;
+  min-width: 0;
   overflow: hidden;
-  margin: 3px 0 0;
+  margin: 0;
   color: #758078;
   font-size: 12px;
   text-overflow: ellipsis;
@@ -415,21 +430,24 @@
   }
 
   .chat-thread-header {
-    grid-template-columns: minmax(0, 1fr) auto;
     gap: 2px 9px;
-    padding: 10px 13px;
+    padding: 7px 12px;
   }
 
   .chat-thread-header .back-to-chat {
-    font-size: 12px;
+    padding: 6px 4px;
+    font-size: 16px;
+  }
+
+  .chat-thread-header .back-to-chat .back-label {
+    display: none;
   }
 
   .chat-thread-title h2 {
-    font-size: 15px;
+    font-size: 14px;
   }
 
   .chat-thread-title p {
-    max-width: 58vw;
     font-size: 11px;
   }
 
