@@ -28,7 +28,7 @@ variable "data_location" {
 }
 variable "auth_authorized_domains" {
   type        = list(string)
-  default     = ["localhost", "freelance-514118.firebaseapp.com", "freelance-514118.web.app"]
+  default     = ["freelance-514118.firebaseapp.com", "freelance-514118.web.app"]
   description = "Identity Platform domains allowed to complete sign-in. Add the verified production hostname before enabling Google sign-in there."
 }
 variable "auth_use_canonical_domain" {
@@ -207,7 +207,7 @@ variable "resend_audience_segment_id" {
 }
 variable "resend_audience_new_contacts" {
   type        = string
-  default     = "subscribed"
+  default     = "unsubscribed"
   description = "Subscription state of contacts created by sign-in: unsubscribed or subscribed."
   validation {
     condition     = contains(["unsubscribed", "subscribed"], var.resend_audience_new_contacts)

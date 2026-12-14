@@ -326,8 +326,9 @@ resource "google_identity_platform_config" "default" {
     phone_number {
       enabled = false
     }
+    # The app accepts Google sign-in only (src/app/api/auth/session/route.ts), so the password provider is off.
     email {
-      enabled           = true
+      enabled           = false
       password_required = true
     }
   }

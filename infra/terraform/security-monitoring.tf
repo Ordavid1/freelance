@@ -87,3 +87,63 @@ resource "google_monitoring_alert_policy" "first_error_event" {
   }
   depends_on = [google_project_service.monitoring]
 }
+
+# Weekly security review follow-up (approved by Or, 2026-12-14): audit trail and alerts for the control plane.
+# Data Access logs are limited to identity and secret services. Firestore data reads are NOT logged: the runtime reads it on every request, so the volume and cost would dwarf the signal.
+resource "google_project_iam_audit_config" "secrets" {
+  project = var.project_id
+  service = "secretmanager.googleapis.com"
+  audit_log_config { log_type = "ADMIN_READ" }
+  audit_log_config { log_type = "DATA_READ" }
+}
+resource "google_project_iam_audit_config" "iam" {
+  project = var.project_id
+  service = "iam.googleapis.com"
+  audit_log_config { log_type = "ADMIN_READ" }
+}
+resource "google_project_iam_audit_config" "kms" {
+  project = var.project_id
+  service = "cloudkms.googleapis.com"
+  audit_log_config { log_type = "DATA_READ" }
+  audit_log_config { log_type = "DATA_WRITE" }
+}
+resource "google_monitoring_alert_policy" "iam_changes" {
+  display_name          = "Security: IAM policy or service-account key change"
+  combiner              = "OR"
+  notification_channels = distinct(concat(var.security_notification_channels, [google_monitoring_notification_channel.security_owner.name]))
+  conditions {
+    display_name = "SetIamPolicy, service-account key created or deleted, or custom role changed"
+    condition_matched_log {
+      filter = "protoPayload.methodName=(\"SetIamPolicy\" OR \"google.iam.admin.v1.CreateServiceAccountKey\" OR \"google.iam.admin.v1.UploadServiceAccountKey\" OR \"google.iam.admin.v1.DeleteServiceAccountKey\" OR \"google.iam.admin.v1.CreateRole\" OR \"google.iam.admin.v1.UpdateRole\") AND protoPayload.serviceName=(\"cloudresourcemanager.googleapis.com\" OR \"iam.googleapis.com\") AND severity!=ERROR"
+    }
+  }
+  alert_strategy {
+    notification_rate_limit { period = "300s" }
+    auto_close = "1800s"
+  }
+  documentation {
+    content   = "Someone changed project IAM or created/deleted a service-account key. Expected when Or or an approved agent task did it; otherwise treat as a possible credential compromise (docs/security-operations.md)."
+    mime_type = "text/markdown"
+  }
+  depends_on = [google_project_service.monitoring]
+}
+resource "google_monitoring_alert_policy" "secret_access" {
+  display_name          = "Security: secret read by an identity other than the runtime"
+  combiner              = "OR"
+  notification_channels = distinct(concat(var.security_notification_channels, [google_monitoring_notification_channel.security_owner.name]))
+  conditions {
+    display_name = "AccessSecretVersion by a non-runtime principal"
+    condition_matched_log {
+      filter = "protoPayload.serviceName=\"secretmanager.googleapis.com\" AND protoPayload.methodName:\"AccessSecretVersion\" AND NOT protoPayload.authenticationInfo.principalEmail=(\"freelance-runtime@${var.project_id}.iam.gserviceaccount.com\" OR \"${data.google_project.current.number}-compute@developer.gserviceaccount.com\")"
+    }
+  }
+  alert_strategy {
+    notification_rate_limit { period = "1800s" }
+    auto_close = "1800s"
+  }
+  documentation {
+    content   = "A secret value was read by someone other than the Cloud Run runtime. Check the principal in the log entry; rotate the secret if it is not expected."
+    mime_type = "text/markdown"
+  }
+  depends_on = [google_project_service.monitoring, google_project_iam_audit_config.secrets]
+}
