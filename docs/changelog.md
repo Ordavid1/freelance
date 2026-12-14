@@ -12,6 +12,7 @@ Add it in the same pull request as the feature, at the top of the array, so the 
 - `title.he` up to 80 characters, `body.he` up to 400. Plain text, no HTML or URLs.
 - `link`: optional internal path starting with `/`. `fromSuggestions: true` shows the "ביקשתם, בנינו" mark (a flag only, never a name).
 - A link to a page behind a runtime switch (`requiresFeature` in the page registry, such as `/ai`) is hidden while that page is not served; the entry stays. `unservedChangelogLinks()` (`src/lib/changelog/served.ts`, via `linkServed` in `src/lib/seo/served.ts`) computes it in the root layout. Paths the registry does not know are never hidden.
+- `requiresFeature`: optional runtime switch name. While that switch is off the whole entry is hidden (panel, unseen dot, toast); `hiddenChangelogEntryIds()` (same `served.ts`) computes it in the root layout. Use it for an entry that ships in the same pull request as a feature that goes live later.
 - Run `npm run test:changelog`.
 
 ## Copy rules

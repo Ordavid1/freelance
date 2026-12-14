@@ -64,3 +64,13 @@ export function trackGoogleSignIn(isNewUser: boolean, uid?: string): Promise<voi
   if (typeof window !== 'undefined' && uid && pendingSignUpUid() === uid) setPendingSignUpUid(null);
   return trackEventBeforeNavigation(isNewUser ? 'sign_up' : 'login', { method: 'Google' });
 }
+
+/** GA4 `sign_up` for a password account whose creation request was accepted (the verification mail is on its way). Fires once per submitted form. */
+export function trackPasswordSignUp() {
+  trackEvent('sign_up', { method: 'password' });
+}
+
+/** GA4 `login` for a completed password sign-in (the session cookie is already set), held until the hit is sent because a page load follows. */
+export function trackPasswordLogin(): Promise<void> {
+  return trackEventBeforeNavigation('login', { method: 'password' });
+}

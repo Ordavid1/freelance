@@ -112,3 +112,13 @@ test('the site-wide extension bar only shows where the extension can be installe
   assert.match(bar, /setInstallable\(canInstallExtension\(\)\)/);
   assert.match(bar, /const visible = installable && /);
 });
+
+test('password sign-up and login report sign_up and login with method password', () => withWindow((win) => {
+  analytics.trackPasswordSignUp();
+  let [command, name, params] = lastEvent(win);
+  assert.deepEqual([command, name, params.method], ['event', 'sign_up', 'password']);
+  void analytics.trackPasswordLogin();
+  [, name, params] = lastEvent(win);
+  assert.deepEqual([name, params.method], ['login', 'password']);
+  assert.equal(typeof params.event_callback, 'function', 'the login waits for the hit because a page load follows');
+}));

@@ -40,6 +40,8 @@ export const actionLimits = {
   'feedback.vote': [{ windowMs: 10 * MINUTE, max: 30 }, { windowMs: DAY, max: 200 }],
   // Takedown and correction reports on external listings: rare by nature, and a flood of them can pause a source.
   'external.report': [{ windowMs: 10 * MINUTE, max: 5 }, { windowMs: DAY, max: 20 }],
+  // A signed-in person adding or changing a password: rare, and each change ends the account's other sign-ins.
+  'auth.passwordUpdate': [{ windowMs: 10 * MINUTE, max: 10 }, { windowMs: DAY, max: 30 }],
 } as const;
 
 // Anonymous callers have no account, so their budget is per client address (see client-ip.ts: IPv4, or
@@ -54,6 +56,13 @@ export const anonymousLimits = {
   // MCP authorization server (src/lib/oauth). AI platforms register and connect from shared egress addresses, so these are generous.
   'oauth.register': [{ windowMs: 10 * MINUTE, max: 60 }, { windowMs: DAY, max: 600 }],
   'oauth.authorize': [{ windowMs: 10 * MINUTE, max: 60 }, { windowMs: DAY, max: 600 }],
+  // Email-and-password sign-in (src/app/api/auth/password). Each of these can send an email to an address the caller chooses, so they are
+  // tight: a person types an address a handful of times, a flood is a mail-bombing attempt. The reset code itself is unguessable; its
+  // limit only bounds guessing.
+  'auth.register': [{ windowMs: 10 * MINUTE, max: 5 }, { windowMs: DAY, max: 20 }],
+  'auth.resetRequest': [{ windowMs: 10 * MINUTE, max: 5 }, { windowMs: DAY, max: 20 }],
+  'auth.resendVerification': [{ windowMs: 10 * MINUTE, max: 5 }, { windowMs: DAY, max: 15 }],
+  'auth.resetConfirm': [{ windowMs: 10 * MINUTE, max: 10 }, { windowMs: DAY, max: 50 }],
 } as const;
 
 const HOUR = 60 * MINUTE;

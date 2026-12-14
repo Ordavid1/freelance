@@ -326,12 +326,20 @@ resource "google_identity_platform_config" "default" {
     phone_number {
       enabled = false
     }
-    # The app accepts Google sign-in only (src/app/api/auth/session/route.ts), so the password provider is off.
+    # The app accepts Google and email/password sign-in (src/lib/auth/providers.ts). The password provider stays on so that applying this
+    # file does not switch the feature off; the app itself shows and accepts it only while runtimeSwitches/passwordSignIn is on.
+    # One account per email: allow_duplicate_emails is left at its default (false) on purpose, so a Google and a password sign-in with the same
+    # address are always the same uid.
     email {
-      enabled           = false
+      enabled           = true
       password_required = true
     }
   }
+  # Password policy (min length 10, lowercase, uppercase, number, symbol; ENFORCE) and reCAPTCHA Enterprise protection for email/password
+  # sign-in are Identity Platform settings that google_identity_platform_config (hashicorp/google 7.x, locked at 7.46.2) has no argument for
+  # (no `password_policy_config` or reCAPTCHA block exists in its schema). They are set through the Identity Toolkit admin v2 config API
+  # (`passwordPolicyConfig`, `recaptchaConfig`; see .claude/plans/14-12-26-Email-Password-Sign-In.md section 5) and must be mirrored here
+  # as soon as the provider adds the arguments. The app enforces the same password rules server-side (src/lib/auth/password-policy.ts).
   authorized_domains = distinct(concat(var.auth_authorized_domains, [var.canonical_domain, "www.${var.canonical_domain}"]))
   depends_on         = [google_project_service.api]
 }

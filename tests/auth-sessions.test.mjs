@@ -39,7 +39,7 @@ function sessionFixture({ NODE_ENV = 'production', cookies = {}, revoked = new S
     'firebase-admin/firestore': { Timestamp: { now: () => ({ ms: 1 }), fromMillis: (ms) => ({ ms }) } },
     'node:crypto': { createHash },
     '@/lib/db/firestore': { firestore: () => db },
-    '@/lib/auth/firebase-admin': { adminAuth: () => ({ verifySessionCookie: async (value, check) => { verified.push([value, check]); return { uid: 'u1', email: 'a@b.co', exp: 2_000_000_000, firebase: { sign_in_provider: 'google.com' } }; } }) },
+    '@/lib/auth/firebase-admin': { adminAuth: () => ({ verifySessionCookie: async (value, check) => { verified.push([value, check]); return { uid: 'u1', email: 'a@b.co', exp: 2_000_000_000, email_verified: true, firebase: { sign_in_provider: 'google.com' } }; } }) },
   };
   stubs['./firebase-admin'] = stubs['@/lib/auth/firebase-admin'];
   const env = { NODE_ENV, NEXT_PUBLIC_SITE_URL: 'https://freelance-place.com' };

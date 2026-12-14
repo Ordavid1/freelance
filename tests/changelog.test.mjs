@@ -139,10 +139,11 @@ test('the panel hides the link of an entry whose page is not served, but keeps t
 });
 
 test('the provider passes unservedLinks to the panel and the layout computes them on the server', () => {
-  assert.match(read('../src/components/changelog.tsx'), /<ChangelogPanel open=\{open\} onClose=\{close\} unservedLinks=\{unservedLinks\} \/>/);
+  assert.match(read('../src/components/changelog.tsx'), /<ChangelogPanel open=\{open\} onClose=\{close\} unservedLinks=\{unservedLinks\} entries=\{entries\} \/>/);
   const layout = read('../src/app/layout.tsx');
   assert.match(layout, /unservedChangelogLinks\(\)/);
-  assert.match(layout, /<ChangelogProvider unservedLinks=\{unservedLinks\}>/);
+  assert.match(layout, /hiddenChangelogEntryIds\(\)/);
+  assert.match(layout, /<ChangelogProvider unservedLinks=\{unservedLinks\} hiddenEntryIds=\{hiddenEntryIds\}>/);
 });
 
 // Feature toast.
@@ -219,4 +220,17 @@ test('the feature toast component keeps its contract', () => {
   assert.match(read('../src/components/toast-stack.module.css'), /prefers-reduced-motion: reduce/);
   assert.match(read('../src/components/changelog.tsx'), /export function useChangelog/, 'the provider exposes its state to the toast');
   assert.doesNotMatch(read('../src/components/changelog.tsx'), /<FeatureToast/, 'the provider no longer renders the toast itself');
+});
+
+test('an entry that requires a runtime switch is hidden while the switch is off, and never counted as unseen', () => {
+  const gated = entries.find((entry) => entry.id === 'email-password-sign-in');
+  assert.equal(gated.requiresFeature, 'passwordSignIn');
+  assert.ok(!entries.slice(1).some((entry) => entry.requiresFeature), 'only the password sign-in entry is gated');
+  const visible = changelog.visibleEntries([gated.id]);
+  assert.ok(!visible.includes(gated));
+  assert.equal(visible.length, entries.length - 1);
+  assert.equal(changelog.visibleEntries([]), entries);
+  // With the entry hidden the newest visible entry is the previous one, so someone who saw it has no dot.
+  assert.equal(changelog.hasUnseenEntries(visible[0].id, visible), false);
+  assert.equal(changelog.hasUnseenEntries(visible[0].id, changelog.visibleEntries([])), true);
 });

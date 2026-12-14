@@ -3,6 +3,7 @@ import { cookies } from 'next/headers';
 import { adminAuth } from './firebase-admin';
 import { SESSION_COOKIE, pickSessionCookie } from './session-cookie';
 import { isSessionRevoked } from './session-revocation';
+import { acceptedSignIn } from './providers';
 
 export { SESSION_COOKIE };
 const FIVE_DAYS_MS = 5 * 24 * 60 * 60 * 1000;
@@ -50,7 +51,7 @@ export async function getCurrentUser(): Promise<AuthenticatedUser | null> {
   if (!value) return null;
   try {
     const token = await verifySession(value);
-    if (token.firebase?.sign_in_provider !== 'google.com') return null;
+    if (!acceptedSignIn(token)) return null;
     return {
       uid: token.uid,
       email: typeof token.email === 'string' ? token.email : null,

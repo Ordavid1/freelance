@@ -7,7 +7,7 @@
 // are captured at sign-in; for accounts that signed in before that, the display name is split.
 // Pure module: no server-only imports, shared by the sign-in route and the backfill script.
 
-export type NameSource = 'google-profile' | 'display-name' | 'none';
+export type NameSource = 'google-profile' | 'sign-up-form' | 'display-name' | 'none';
 export type PersonName = { firstName: string; lastName: string; source: NameSource };
 
 const MAX_PART = 100;
@@ -47,7 +47,8 @@ export function deriveName(input: NameInput): PersonName {
   return { firstName: '', lastName: '', source: 'none' };
 }
 
-const RANK: Record<NameSource, number> = { none: 0, 'display-name': 1, 'google-profile': 2 };
+// The sign-up form asks for the two parts directly, so it ranks with Google's separate fields.
+const RANK: Record<NameSource, number> = { none: 0, 'display-name': 1, 'google-profile': 2, 'sign-up-form': 2 };
 
 // A later sign-in with weaker data (for example an older cached client that sends no profile)
 // must not replace a name that came from Google's separate fields.
