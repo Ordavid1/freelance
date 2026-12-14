@@ -23,7 +23,7 @@ Or does these in this order; nothing here is done by the code.
 2. Create and enable the source: `npm run external:review -- source drushimavodot --enable --project <id> --commit --actor <name>`.
 3. First run by hand, dry then real: `npm run external:ingest -- drushimavodot --classify` (needs `VERTEX_MODEL_ID` and `GOOGLE_CLOUD_PROJECT`), then `npm run external:ingest -- drushimavodot --commit --project <id> --actor <name>`. Everything lands as `held`: with auto-publish off, row 9 of the decision table holds every good listing as `review-required`.
 4. Review the held listings: `external:review list`, then `approve` (see below). Auto-publish stays off until at least 25 listings are reviewed and a stored eval for the current prompt version meets the thresholds (`source <id> --auto-publish on` refuses otherwise).
-5. Create the Cloud Scheduler job (every 10 minutes: the route skips sources that are `not-due`, so the cadence is the source's own interval; set the attempt deadline to at least 300 seconds, because a run is capped at 150 seconds from its start and the pull and the sweep come on top, and the Scheduler default is 180) and set `EXTERNAL_INGEST_SCHEDULER_EMAIL` (guard 3), and create the `runtimeSwitches/externalListings` document with `enabled: true` (guard 1).
+5. Create the Cloud Scheduler job (every 10 minutes: the route skips sources that are `not-due`, so the cadence is the source's own interval, the licence floor unless `source <id> --cadence` sets a slower one; set the attempt deadline to at least 300 seconds, because a run is capped at 150 seconds from its start and the pull and the sweep come on top, and the Scheduler default is 180) and set `EXTERNAL_INGEST_SCHEDULER_EMAIL` (guard 3), and create the `runtimeSwitches/externalListings` document with `enabled: true` (guard 1).
 6. Later, slice 3 adds the pages that import the reader (guard 4).
 
 To stop: set the switch to `enabled: false`, or `source <id> --disable`, or `source <id> --pause manual`. Instances notice the switch within 30 seconds.
@@ -104,7 +104,7 @@ All four run with `node --experimental-transform-types`; the npm names are `exte
 | `reports` | open reports |
 | `resolve-report <id> --action remove\|dismiss` | close a report, removing the listing or not |
 | `stats` | counts by status, hold reason, suppression, open reports, trust, pause |
-| `source <id> --enable \| --disable \| --pause <reason> \| --resume \| --reset-baseline \| --auto-publish on\|off` | exactly one per call; `--reset-baseline` clears `lastCompleteCount` (see `external_source_shrink`); pause reasons are `failures`, `reports`, `source-refused`, `licence-invalid`, `manual` |
+| `source <id> --enable \| --disable \| --pause <reason> \| --resume \| --reset-baseline \| --auto-publish on\|off \| --cadence <minutes>\|default` | exactly one per call; `--cadence` takes a whole number from the licence floor to 1440 (`default` clears it) and moves `nextDueAt` to the earlier of the current one and the last complete pull plus the new gap; `stats` prints the effective cadence and `visibleUntil`; `--reset-baseline` clears `lastCompleteCount` (see `external_source_shrink`); pause reasons are `failures`, `reports`, `source-refused`, `licence-invalid`, `manual` |
 
 `--auto-publish on` is refused unless 25 listings are reviewed and the stored eval is for the current prompt version and meets the thresholds. `--project` may come from `GOOGLE_CLOUD_PROJECT`.
 
@@ -154,3 +154,11 @@ Seeing it locally with synthetic data: the section accepts an `initialData` prop
 - Any email or Slack message, to the source, to a reporter or to the team (Or, 08-12-26: nobody is contacted).
 - AI-written summaries: the card shows the source's own text, scrubbed, as an excerpt.
 - A second source.
+
+## Pull cadence
+
+The licence fixes a floor (`minIntervalMinutes`, 60 for DrushimAvodot, whose terms recommend one pull an hour). An operator may set a slower cadence per source with `source <id> --cadence <minutes>` (stored as `pollEveryMinutes` on `externalSources/<id>`; never read from the feed or the model). A missing, non-integer, below-floor or above-1440 value means the floor, so a bad value fails towards the faster, compliant cadence.
+
+- After a complete pull the next one is due `max(floor, cadence - 5 min)` after the run start. The 5 minute slack lets a fixed-time Scheduler tick (every 10 minutes) run on time the next day instead of being skipped a few seconds early and drifting 10 minutes later each day. It must stay below the tick interval, and the gap never goes under the floor.
+- Retries stay on the floor, whatever the cadence: the failure backoff (2 h, 4 h, 6 h cap), the retry after a suspicious shrink, and unfinished work (a listing deferred by the 60-call cap or held `unclassified` with model attempts left). Once `CLASSIFICATION_ATTEMPTS` is used the listing is `classification-failed` and no longer counts.
+- The reader hides a source whose last complete pull is older than `cadence + 2 x floor` (`staleAfterMs`): 180 minutes at the default, 1560 minutes (26 h) at 1440. A job that left the feed must not be shown, so past that window the section hides itself. At a daily cadence a closed job can stay on a card for up to a day.

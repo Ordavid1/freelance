@@ -10,6 +10,7 @@ import {
 } from './store.ts';
 import type { StoredClassification, StoredListing, StoredSource } from './store.ts';
 import type { ClassifyOutcome } from './classify.ts';
+import { nextDueAfterPull } from './cadence.ts';
 import { planExpiry } from './expiry.ts';
 import { normaliseListing } from './normalise.ts';
 import { createSeenSet, prefilter } from './prefilter.ts';
@@ -65,6 +66,8 @@ export type RunSummary = {
   modelCalls: number;
   classified: number;
   deferred: number;
+  /** Listings left held as `unclassified` with model attempts still left: work a later run finishes. */
+  unclassified: number;
   published: number;
   held: number;
   rejected: number;
@@ -85,7 +88,7 @@ const PROFILES: Record<string, SourceProfile> = {
 function emptySummary(sourceId: string): RunSummary {
   return {
     sourceId, status: 'skipped', ok: true, durationMs: 0, pulled: 0, candidates: 0, malformed: 0, duplicates: 0, unchanged: 0,
-    modelCalls: 0, classified: 0, deferred: 0, published: 0, held: 0, rejected: 0, expired: 0, errors: 0, swept: 0, skipped: 0,
+    modelCalls: 0, classified: 0, deferred: 0, unclassified: 0, published: 0, held: 0, rejected: 0, expired: 0, errors: 0, swept: 0, skipped: 0,
   };
 }
 
@@ -205,6 +208,8 @@ export async function runSource(adapter: SourceAdapter, deps: RunDeps): Promise<
 async function runLeased(adapter: SourceAdapter, profile: SourceProfile, source: StoredSource, deps: RunDeps, summary: RunSummary, startedAt: number): Promise<void> {
   const { db } = deps;
   const sourceId = adapter.id as ExternalSourceId;
+  // The licence floor: the failure backoff, the suspicious-shrink retry and unfinished work all retry at the floor, even
+  // when the source's cadence is a day. Only a clean complete pull is scheduled by the cadence (`nextDueAfterPull`).
   const intervalMs = adapter.licence.minIntervalMinutes * 60_000;
   const sourcePatch: Record<string, unknown> = { licenceCheckedOn: adapter.licence.checkedOn, surfaces: adapter.licence.surfaces };
   let tokens: { input: number; output: number } | null = null;
@@ -280,8 +285,9 @@ async function runLeased(adapter: SourceAdapter, profile: SourceProfile, source:
         sourcePatch.lastCompleteCount = pull.ids.size;
       }
       sourcePatch.failures = 0;
-      // From the run start, so the cadence does not drift by the run time.
-      sourcePatch.nextDueAt = startedAt + intervalMs;
+      // From the run start, so the cadence does not drift by the run time. A shrink and unfinished work retry at the floor.
+      const retryAtFloor = plan.reason === 'suspicious-shrink' || summary.deferred > 0 || summary.unclassified > 0;
+      sourcePatch.nextDueAt = retryAtFloor ? startedAt + intervalMs : nextDueAfterPull(startedAt, adapter.licence, source);
     }
 
     // 5b. age, on every run
@@ -387,7 +393,10 @@ async function processPull(args: ProcessArgs): Promise<{ input: number; output: 
     }
     const listing = buildListing({ id, autoPublish, candidate, existing, classification, attempts, decision, now: deps.now() });
     if (!(await put(id, listing))) return;
-    if (decision.outcome === 'active') { if (existing?.status !== 'active') summary.published += 1; } else summary.held += 1;
+    if (decision.outcome === 'active') { if (existing?.status !== 'active') summary.published += 1; } else {
+      summary.held += 1;
+      if (decision.reasons.includes('unclassified')) summary.unclassified += 1;
+    }
   };
 
   for (const { id, listing } of ordered) {
