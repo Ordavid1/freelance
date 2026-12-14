@@ -440,6 +440,10 @@ resource "google_cloud_run_v2_service" "engine" {
         value = google_service_account.maintenance_scheduler.email
       }
       env {
+        name  = "EXTERNAL_INGEST_SCHEDULER_EMAIL"
+        value = google_service_account.external_ingest.email
+      }
+      env {
         name  = "BUDGET_ALERT_PUSH_EMAIL"
         value = google_service_account.budget_push.email
       }
