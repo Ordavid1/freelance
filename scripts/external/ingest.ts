@@ -1,10 +1,12 @@
 // One run of an external listings source.
 //
-//   node --experimental-transform-types scripts/external/ingest.ts drushimavodot [--out <file>] [--classify]
+//   node --experimental-transform-types scripts/external/ingest.ts drushimavodot [--out <file>] [--classify] [--unnamed-employer review]
 //   node --experimental-transform-types scripts/external/ingest.ts drushimavodot --commit --project <gcp-project-id> --actor <name>
 //
 // Dry run (default): fetch, normalise, prefilter, print the report. Writes nothing to any store. `--classify` also
 // calls the model once per candidate (at most MAX_MODEL_CALLS_PER_RUN) and prints what each decision would be.
+// `--unnamed-employer review` shows a dry run as if the source's setting were `review` (default `hold`, like an unset source);
+// a real run always uses the setting stored on the source.
 // `--commit` is the same `runSource` the Scheduler route uses, with real effects; it needs `externalSources/<id>` with
 // `enabled: true` (create it with `review.ts source <id> --enable --commit --actor <name>`).
 // `--out` refuses any path inside the repository tree (reports hold listing text and must not be committed).
@@ -18,6 +20,7 @@ import { HOSTS, planExpiry, runDrushimavodotPull } from '../../src/lib/external/
 import { classifyListing, EXTERNAL_CLASSIFY_PROMPT_VERSION } from '../../src/lib/external/classify.ts';
 import type { ClassifyOutcome } from '../../src/lib/external/classify.ts';
 import { decide } from '../../src/lib/external/decide.ts';
+import type { UnnamedEmployerSetting } from '../../src/lib/external/decide.ts';
 import { getAdapter } from '../../src/lib/external/registry.ts';
 import { MAX_MODEL_CALLS_PER_RUN, MAX_PARALLEL_CLASSIFY, runSource } from '../../src/lib/external/run.ts';
 import type { RunLogEntry } from '../../src/lib/external/run.ts';
@@ -26,7 +29,7 @@ import type { ExternalCandidate } from '../../src/lib/external/types.ts';
 import { formatDecisionSummary, formatReport } from './report.ts';
 
 const SOURCES = ['drushimavodot'] as const;
-const USAGE = `usage: node --experimental-transform-types scripts/external/ingest.ts <${SOURCES.join('|')}> [--out <file>] [--classify] | --commit --project <gcp-project-id> --actor <name>`;
+const USAGE = `usage: node --experimental-transform-types scripts/external/ingest.ts <${SOURCES.join('|')}> [--out <file>] [--classify] [--unnamed-employer review] | --commit --project <gcp-project-id> --actor <name>`;
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 function usageError(message: string): never {
@@ -34,7 +37,7 @@ function usageError(message: string): never {
   process.exit(2);
 }
 
-type Parsed = { source: string; out: string | null; commit: boolean; classify: boolean; project: string | null; actor: string | null };
+type Parsed = { source: string; out: string | null; commit: boolean; classify: boolean; project: string | null; actor: string | null; unnamedEmployer: UnnamedEmployerSetting | null };
 
 function valueOf(argv: string[], i: number, flag: string): string {
   const v = argv[i];
@@ -49,6 +52,7 @@ function parseArgs(argv: string[]): Parsed {
   let classify = false;
   let project: string | null = null;
   let actor: string | null = null;
+  let unnamedEmployer: UnnamedEmployerSetting | null = null;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i] as string;
     if (a === '--commit') commit = true;
@@ -59,6 +63,11 @@ function parseArgs(argv: string[]): Parsed {
     } else if (a === '--actor') {
       if (actor !== null) usageError('--actor given twice');
       actor = valueOf(argv, ++i, '--actor');
+    } else if (a === '--unnamed-employer') {
+      if (unnamedEmployer !== null) usageError('--unnamed-employer given twice');
+      const value = valueOf(argv, ++i, '--unnamed-employer');
+      if (value !== 'review') usageError('--unnamed-employer takes review (the default is hold)');
+      unnamedEmployer = value;
     } else if (a === '--out') {
       const v = argv[++i];
       if (v === undefined || v === '' || v.startsWith('--')) usageError('--out needs a file path');
@@ -69,7 +78,7 @@ function parseArgs(argv: string[]): Parsed {
     else usageError(`unexpected argument: ${a}`);
   }
   if (source === null) usageError('a source is required');
-  return { source, out, commit, classify, project, actor };
+  return { source, out, commit, classify, project, actor, unnamedEmployer };
 }
 
 /** Resolves symlinks through the deepest existing ancestor, so a link into the repo cannot hide a path. */
@@ -133,7 +142,7 @@ async function commitRun(args: Parsed): Promise<void> {
 }
 
 /** Dry-run classification: what each candidate would become. Counts only; no listing text. */
-async function classifyDryRun(candidates: readonly ExternalCandidate[]): Promise<string> {
+async function classifyDryRun(candidates: readonly ExternalCandidate[], unnamedEmployer: UnnamedEmployerSetting): Promise<string> {
   const { makeScriptGenerate } = await import('./vertex.ts');
   const { generate, model } = makeScriptGenerate();
   const batch = candidates.slice(0, MAX_MODEL_CALLS_PER_RUN);
@@ -150,7 +159,7 @@ async function classifyDryRun(candidates: readonly ExternalCandidate[]): Promise
     // autoPublish true shows the model-driven outcome; with auto-publish off, every `active` becomes held `review-required`.
     return decide({
       candidate, classification: outcome.ok ? outcome.classification : null, suppressed: false,
-      source: { paused: false, autoPublish: true }, existing: null, classifyAttempts: 1,
+      source: { paused: false, autoPublish: true, unnamedEmployer, hosts: HOSTS }, existing: null, classifyAttempts: 1,
     });
   });
   return formatDecisionSummary({ candidates: candidates.length, classified: batch.length, decisions, failures: outcomes.filter((o) => !o.ok).length });
@@ -164,6 +173,7 @@ async function main() {
     if (args.actor === null || !ACTOR_PATTERN.test(args.actor)) usageError('--commit needs --actor <name> (letters, digits, . _ - @)');
     if (args.classify) usageError('--classify is for the dry run only; --commit always classifies');
     if (args.out !== null) usageError('--out is for the dry run only');
+    if (args.unnamedEmployer !== null) usageError('--unnamed-employer is for the dry run only; a real run uses the setting stored on the source (review.ts source <id> --unnamed-employer)');
     await commitRun(args);
     return;
   }
@@ -183,13 +193,14 @@ async function main() {
   const result = await runDrushimavodotPull({
     fetchJson: (url) => externalFetchJson(url, { adapterHosts: HOSTS, userAgent, acquireSlot }),
     now: () => Date.now(),
+    unnamedEmployer: args.unnamedEmployer ?? 'hold',
   });
 
   // Slice 1 keeps no previous pull, so nothing can be expired yet.
   const plan = planExpiry({ storedIds: [], lastCompleteCount: null, pull: { complete: result.pull.complete, ids: result.idSet } });
   const report = formatReport({ ...result, expiry: { reason: result.pull.complete ? plan.reason : 'incomplete-pull', expireCount: plan.expireIds.length, ...(plan.error ? { error: plan.error } : {}) } });
   process.stdout.write(report);
-  if (args.classify) process.stdout.write(await classifyDryRun(result.candidates));
+  if (args.classify) process.stdout.write(await classifyDryRun(result.candidates, args.unnamedEmployer ?? 'hold'));
   if (args.out !== null) {
     writeFileSync(resolve(args.out), report, { encoding: 'utf8', mode: 0o600 });
     process.stderr.write(`report written to ${resolve(args.out)}\n`);

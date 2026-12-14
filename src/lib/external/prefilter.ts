@@ -1,4 +1,6 @@
 import { createSeenSet, fingerprint } from './dedupe.ts';
+import { unnamedEmployerAllowed } from './decide.ts';
+import type { UnnamedEmployerSetting } from './decide.ts';
 import type { SeenSet } from './dedupe.ts';
 import type { NormalisedListing } from './normalise.ts';
 import { totalRemoved } from './scrub.ts';
@@ -36,7 +38,14 @@ export type PrefilterPolicy = {
 
 export const DEFAULT_PREFILTER_LIMITS = { maxAgeDays: 90, maxLifetimeDays: 30, maxScrubRemovals: 5 } as const;
 
-export type PrefilterContext = { sourceId: ExternalSourceId; now: number; seen: SeenSet };
+export type PrefilterContext = {
+  sourceId: ExternalSourceId;
+  now: number;
+  seen: SeenSet;
+  /** The source's operator-set setting (absent means `hold`) and its own hosts; read by step 3 through `unnamedEmployerAllowed`. */
+  unnamedEmployer?: UnnamedEmployerSetting;
+  hosts?: readonly string[];
+};
 
 export type PrefilterResult =
   | { outcome: 'candidate'; candidate: ExternalCandidate; payDropped?: boolean }
@@ -58,8 +67,12 @@ export function prefilter(listing: NormalisedListing, policy: PrefilterPolicy, c
   if (!Object.hasOwn(policy.kindByEmploymentType, type)) return drop('not-freelance-type');
   const employmentKind = policy.kindByEmploymentType[type];
 
-  // 3 held: no named recipient
-  if (listing.organisation === '') return drop('anonymous-recipient');
+  // 3 held: no named recipient, unless the source's setting is `review` and the application is on the source's own site
+  // (every candidate the prefilter builds applies through an external link to the listing page on an allowed host).
+  if (
+    listing.organisation === '' &&
+    !unnamedEmployerAllowed({ setting: ctx.unnamedEmployer, applyMode: 'external-link', sourceUrl: listing.sourceUrl, hosts: ctx.hosts })
+  ) return drop('anonymous-recipient');
 
   // 4 unsafe text
   if (
@@ -72,7 +85,7 @@ export function prefilter(listing: NormalisedListing, policy: PrefilterPolicy, c
   }
 
   // 5 duplicate
-  const fp = fingerprint(listing.title, listing.organisation);
+  const fp = fingerprint(listing.title, listing.organisation, listing.excerpt);
   if (ctx.seen.has(ctx.sourceId, listing.externalId, fp)) return drop('duplicate');
   ctx.seen.add(ctx.sourceId, listing.externalId, fp);
 

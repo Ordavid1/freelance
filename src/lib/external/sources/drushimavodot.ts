@@ -3,6 +3,7 @@
 import { z } from 'zod';
 import { createSeenSet, prefilter, createPrefilterReport, tallyPrefilter, PREFILTER_REASONS } from '../prefilter.ts';
 import type { PrefilterPolicy, PrefilterReason } from '../prefilter.ts';
+import type { UnnamedEmployerSetting } from '../decide.ts';
 import { externalFetchJson } from '../fetch.ts';
 import type { ExternalFetchOptions } from '../fetch.ts';
 import type { FetchBatchResult, SourceAdapter, SourceLicence } from '../licence.ts';
@@ -294,7 +295,8 @@ export type DrushimavodotRunResult = {
   idSet: ReadonlySet<string>;
 };
 
-export async function runDrushimavodotPull(deps: PullDeps): Promise<DrushimavodotRunResult> {
+/** `unnamedEmployer` lets a dry run show the effect of the per-source setting; the default is `hold`, as for a source nobody has set. */
+export async function runDrushimavodotPull(deps: PullDeps & { unnamedEmployer?: UnnamedEmployerSetting }): Promise<DrushimavodotRunResult> {
   const pull = await fetchFullPull(deps);
   const now = deps.now();
   const seen = createSeenSet();
@@ -314,7 +316,7 @@ export async function runDrushimavodotPull(deps: PullDeps): Promise<Drushimavodo
     }
     const l = normalised.listing;
     scrub = addScrubCounts(addScrubCounts(addScrubCounts(scrub, l.scrub.excerpt), l.scrub.title), l.scrub.organisation);
-    const result = prefilter(l, DRUSHIMAVODOT_PREFILTER_POLICY, { sourceId: SOURCE_ID, now, seen });
+    const result = prefilter(l, DRUSHIMAVODOT_PREFILTER_POLICY, { sourceId: SOURCE_ID, now, seen, unnamedEmployer: deps.unnamedEmployer ?? 'hold', hosts: HOSTS });
     tallyPrefilter(report, result);
     if (result.outcome === 'candidate') candidates.push(result.candidate);
   }

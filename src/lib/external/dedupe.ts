@@ -19,9 +19,21 @@ function normalisePart(value: string): string {
     .trim();
 }
 
-/** Cross-source fingerprint: the same role at the same organisation collides whatever the source or spelling. */
-export function fingerprint(title: string, organisation: string): string {
-  const basis = `${normalisePart(title)}|${normalisePart(organisation)}`;
+/** How much of the normalised excerpt keys a listing that names no employer. */
+export const FINGERPRINT_EXCERPT_CHARS = 200;
+
+/**
+ * Cross-source fingerprint: the same role at the same organisation collides whatever the source or spelling.
+ * With an empty organisation the title alone is far too generic ("מנהל/ת סושיאל" is many different jobs), so the
+ * normalised excerpt (a fixed-length prefix) joins the basis and only a true repost collides. A named listing's basis
+ * is exactly `title|organisation` as before, so no stored fingerprint changes.
+ */
+export function fingerprint(title: string, organisation: string, excerpt: string = ''): string {
+  let basis = `${normalisePart(title)}|${normalisePart(organisation)}`;
+  if (String(organisation).trim() === '') {
+    const prefix = normalisePart(excerpt).slice(0, FINGERPRINT_EXCERPT_CHARS).trim();
+    if (prefix !== '') basis += `|${prefix}`;
+  }
   return createHash('sha256').update(basis, 'utf8').digest('hex').slice(0, 32);
 }
 

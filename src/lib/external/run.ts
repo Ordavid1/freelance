@@ -355,6 +355,9 @@ async function processPull(args: ProcessArgs): Promise<{ input: number; output: 
   const sourceId = adapter.id as ExternalSourceId;
   const now = deps.now();
   const autoPublish = source.trust?.autoPublish === true;
+  // Operator-set, absent means `hold`; the same pair feeds the prefilter (step 3) and the decision table (row 7).
+  const unnamedEmployer = source.unnamedEmployer === 'review' ? 'review' : 'hold';
+  const hosts = adapter.hosts;
 
   const normalised = [];
   let invalid = 0;
@@ -382,7 +385,7 @@ async function processPull(args: ProcessArgs): Promise<{ input: number; output: 
       if (outcome.ok) { classification = toStoredClassification(outcome, deps.promptVersion, deps.now()); attempts = 0; } else attempts += 1;
     }
     const decision = decide({
-      candidate, classification, suppressed: suppressed.has(id), source: { paused: false, autoPublish },
+      candidate, classification, suppressed: suppressed.has(id), source: { paused: false, autoPublish, unnamedEmployer, hosts },
       existing, classifyAttempts: attempts,
     });
     if (decision.outcome === 'skip') return;
@@ -404,7 +407,7 @@ async function processPull(args: ProcessArgs): Promise<{ input: number; output: 
   for (const { id, listing } of ordered) {
     try {
       const existing = current.get(id) ?? null;
-      const result: PrefilterResult = prefilter(listing, profile.policy, { sourceId, now, seen });
+      const result: PrefilterResult = prefilter(listing, profile.policy, { sourceId, now, seen, unnamedEmployer, hosts });
       if (suppressed.has(id)) continue; // row 1: a suppression blocks any write
       if (existing && (existing.status === 'removed')) continue;
 
@@ -426,13 +429,24 @@ async function processPull(args: ProcessArgs): Promise<{ input: number; output: 
         const prefilterHeld = existing.status === 'held' && (existing.hold?.reasons ?? []).some((reason) => reason.startsWith('prefilter:'));
         if (prefilterHeld && existing.classification && existing.contentHash === candidate.contentHash) {
           // The prefilter passes again: decide from the stored answer (no model call), whatever the content hash says.
-          const decision = decide({ candidate, classification: existing.classification, suppressed: false, source: { paused: false, autoPublish }, existing, classifyAttempts: 0 });
+          const decision = decide({ candidate, classification: existing.classification, suppressed: false, source: { paused: false, autoPublish, unnamedEmployer, hosts }, existing, classifyAttempts: 0 });
           if (decision.outcome === 'active' || decision.outcome === 'held') {
             const listing = buildListing({ id, autoPublish, candidate, existing, classification: existing.classification, attempts: existing.classifyAttempts, decision, now });
             if (await put(id, listing)) { if (decision.outcome === 'active') summary.published += 1; else summary.held += 1; }
             continue;
           }
         } else if (existing.contentHash === candidate.contentHash && existing.classification && !prefilterHeld) {
+          // Same content: no model call, but re-run the table on the stored answer, because an operator setting
+          // (`unnamedEmployer`, `autoPublish`) may have changed since and can move the listing between held and active.
+          const decision = decide({ candidate, classification: existing.classification, suppressed: false, source: { paused: false, autoPublish, unnamedEmployer, hosts }, existing, classifyAttempts: 0 });
+          const sameState = (decision.outcome === 'active' && existing.status === 'active')
+            || (decision.outcome === 'held' && existing.status === 'held'
+              && JSON.stringify([...decision.reasons].sort()) === JSON.stringify([...(existing.hold?.reasons ?? [])].sort()));
+          if ((decision.outcome === 'active' || decision.outcome === 'held') && !sameState) {
+            const listing = buildListing({ id, autoPublish, candidate, existing, classification: existing.classification, attempts: existing.classifyAttempts, decision, now });
+            if (await put(id, listing)) { if (decision.outcome === 'active') summary.published += 1; else summary.held += 1; }
+            continue;
+          }
           if (await put(id, { ...existing, lastSeenAt: now, expiresAt: Math.min(existing.expiresAt, candidate.expiresAt) })) summary.unchanged += 1;
           continue;
         }
@@ -445,7 +459,7 @@ async function processPull(args: ProcessArgs): Promise<{ input: number; output: 
         const expiresAt = Math.min(existing.expiresAt, candidate.expiresAt);
         if (existing.endedReason !== 'left-feed' || expiresAt <= now) continue;
         if (existing.contentHash === candidate.contentHash && existing.classification) {
-          const decision = decide({ candidate, classification: existing.classification, suppressed: false, source: { paused: false, autoPublish }, existing, classifyAttempts: 0 });
+          const decision = decide({ candidate, classification: existing.classification, suppressed: false, source: { paused: false, autoPublish, unnamedEmployer, hosts }, existing, classifyAttempts: 0 });
           if (decision.outcome === 'active' || decision.outcome === 'held') {
             const { endedAt: _a, endedReason: _b, ...rest } = existing;
             void _a; void _b;
