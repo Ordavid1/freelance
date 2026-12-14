@@ -26,3 +26,20 @@ test('the Terms call AI-agent projects samples and no longer offer practice prop
   // Every sample project is closed, so nobody can file a practice proposal on one; the Terms must not promise it.
   assert.doesNotMatch(terms, /הצעת תרגול|אפשר לשמור עליהם/);
 });
+
+test('the terms and privacy pages carry the approved external listings clause (Or, 14-12-26) and the legal date moved with it', () => {
+  const termsParagraph = 'בחלק ״הזדמנויות מהרשת״ מוצגות מודעות שפורסמו באתרים אחרים ולא ב־Freelance Place. איננו המפרסם ואיננו צד להתקשרות בעקבות מודעה, איננו בודקים אותן מראש ואיננו מתחייבים שהן נכונות, מעודכנות או עדיין פתוחות. הקישור פותח את המודעה באתר המקור; הגשה, שיחה ותשלום מתנהלים שם, מחוץ לפלטפורמה, ועליכם לבדוק את המפרסם לפני שאתם מוסרים פרטים או כסף. מפרסם או בעל זכויות רשאי לבקש הסרה, תיקון או שיוך לחשבון דרך הטופס במודעה או לפי סעיף הדיווחים. נשאף לטפל בבקשת הסרה תוך שני ימי עסקים, ומודעה שהוסרה לא תוצג שוב.';
+  const privacySentence = 'בקשת הסרה, תיקון או שיוך של מודעה מאתר אחר, ופרטי הקשר שצורפו אליה (לא חובה), נשמרים 12 חודשים לצורך טיפול בבקשה ותיעודה בלבד. איננו פונים למפרסם בשמכם.';
+  const terms = read('src/app/terms/page.tsx');
+  const privacy = read('src/app/privacy/page.tsx');
+  assert.equal(terms.split(termsParagraph).length - 1, 1);
+  const section = terms.slice(terms.indexOf("id: 'external-listings'"));
+  assert.ok(section.startsWith("id: 'external-listings', title: 'מודעות מאתרים אחרים'"));
+  assert.ok(section.indexOf(termsParagraph) > 0 && section.indexOf(termsParagraph) < section.indexOf("id: '", 10), 'inside its own section');
+  assert.ok(terms.indexOf("id: 'integrations'") < terms.indexOf("id: 'external-listings'"), 'after integrations');
+  assert.ok(terms.indexOf("id: 'external-listings'") < terms.indexOf("id: 'imports-support'"), 'directly before imports-support');
+  assert.equal(privacy.split(privacySentence).length - 1, 1);
+  const services = privacy.slice(privacy.indexOf("id: 'new-services'"), privacy.indexOf("id: 'cookies'"));
+  assert.ok(services.includes(`<p>${privacySentence}</p>\n    </> },`), 'the last paragraph of new-services');
+  assert.equal(identity.legalUpdated, '2026-12-14');
+}); 

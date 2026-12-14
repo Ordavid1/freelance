@@ -1,8 +1,8 @@
-// DRAFT: Or approves this wording before the switch is turned on.
+// APPROVED by Or on 14-12-26: the section name and the card wording are kept as shown.
 //
 // Every visible Hebrew string of the external opportunities section, its card and its report dialog lives here and nowhere
 // else, so the wording can be reviewed in one place. Sentences from plan sections 5 and 6.8 are used verbatim as the drafts.
-// The terms and privacy sentences (WP7) are Or's and are deliberately not written here.
+// The terms and privacy sentences (WP7) live in src/app/terms/page.tsx and src/app/privacy/page.tsx (approved 14-12-26).
 import type { ExternalMarket, ExternalPay, ExternalWorkMode } from '@/lib/external/types';
 
 export const SECTION_COPY = {
