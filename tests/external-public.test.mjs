@@ -85,3 +85,13 @@ test('adapterIsServable: true for the registered adapter, false once its evidenc
   assert.equal(adapterIsServable(adapter, checked + 91 * DAY), false);
   assert.equal(adapterIsServable({ ...adapter, hosts: ['www.drushim.co.il'] }, checked + DAY), false);
 });
+
+test('sourceIsLive follows the source cadence: 26 hours at daily, exactly 3 hours at the default', () => {
+  const daily = { pollEveryMinutes: 1440 };
+  assert.equal(sourceIsLive(storedSource({ ...daily, lastCompletePullAt: NOW - (25 * 60 + 59) * 60_000 }), LICENCE, NOW), true);
+  assert.equal(sourceIsLive(storedSource({ ...daily, lastCompletePullAt: NOW - 26 * 3_600_000 }), LICENCE, NOW), true, 'exactly 26 hours');
+  assert.equal(sourceIsLive(storedSource({ ...daily, lastCompletePullAt: NOW - (26 * 60 + 1) * 60_000 }), LICENCE, NOW), false);
+  assert.equal(sourceIsLive(storedSource({ lastCompletePullAt: NOW - 3 * 3_600_000 }), LICENCE, NOW), true);
+  assert.equal(sourceIsLive(storedSource({ lastCompletePullAt: NOW - 3 * 3_600_000 - 1 }), LICENCE, NOW), false);
+  assert.equal(sourceIsLive(storedSource({ pollEveryMinutes: 10, lastCompletePullAt: NOW - 3 * 3_600_000 - 1 }), LICENCE, NOW), false, 'an invalid cadence is ignored');
+});

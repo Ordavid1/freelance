@@ -641,3 +641,100 @@ test('audit sampling: nothing is sampled when the source does not auto-publish',
   await w.run();
   assert.equal(w.listing(`j${hit}`).audit, null);
 });
+
+// ---- per-source pull cadence --------------------------------------------------------------------------------------
+
+test('cadence: a complete pull at 1440 is next due 1435 minutes after the run start; the default is unchanged', async () => {
+  const daily = world({ feed: jobs(2), source: { pollEveryMinutes: 1440 } });
+  const start = daily.t;
+  await daily.run();
+  assert.equal(daily.source().nextDueAt, start + 1435 * 60_000);
+  const hourly = world({ feed: jobs(2) });
+  await hourly.run();
+  assert.equal(hourly.source().nextDueAt, hourly.t + HOUR);
+  const invalid = world({ feed: jobs(2), source: { pollEveryMinutes: 5 } });
+  await invalid.run();
+  assert.equal(invalid.source().nextDueAt, invalid.t + HOUR, 'a stored value below the floor is ignored');
+});
+
+test('cadence: failure backoff at 1440 stays floor based (2 h, then 4 h)', async () => {
+  const w = world({ feed: jobs(1), source: { pollEveryMinutes: 1440 } });
+  w.fetchError = new Error('boom');
+  const waits = [];
+  for (let i = 0; i < 2; i += 1) {
+    const before = w.t;
+    await w.run();
+    waits.push(w.source().nextDueAt - before);
+    w.t = w.source().nextDueAt;
+  }
+  assert.deepEqual(waits, [2 * HOUR, 4 * HOUR]);
+});
+
+test('cadence: a suspicious shrink retries at the floor, not at the daily cadence', async () => {
+  const w = world({ feed: jobs(10), source: { pollEveryMinutes: 1440 } });
+  await w.run();
+  w.t = w.source().nextDueAt;
+  w.feed = jobs(2);
+  const start = w.t;
+  await w.run();
+  assert.equal(w.logged('external_source_shrink').length, 1);
+  assert.equal(w.source().nextDueAt, start + HOUR);
+});
+
+test('cadence: unfinished work (deferred or unclassified with attempts left) is due again at the floor; an exhausted one is not', async () => {
+  const deferred = world({ feed: jobs(75), source: { pollEveryMinutes: 1440 } });
+  const start = deferred.t;
+  const summary = await deferred.run();
+  assert.equal(summary.deferred, 15);
+  assert.equal(deferred.source().nextDueAt, start + HOUR);
+
+  const failing = world({ feed: jobs(1), source: { pollEveryMinutes: 1440 } });
+  failing.failWith = 'unavailable';
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    const at = failing.t;
+    const s = await failing.run();
+    assert.equal(s.unclassified, 1);
+    assert.equal(failing.source().nextDueAt, at + HOUR, `attempt ${attempt} retries at the floor`);
+    failing.t = failing.source().nextDueAt;
+  }
+  const at = failing.t;
+  const last = await failing.run();
+  assert.deepEqual(failing.listing('j1').hold.reasons, ['classification-failed']);
+  assert.equal(last.unclassified, 0);
+  assert.equal(failing.source().nextDueAt, at + 1435 * 60_000, 'exhausted attempts no longer count as unfinished');
+});
+
+test('cadence: a week of 10-minute ticks with a few seconds of jitter runs once a day at the same time of day', async () => {
+  const w = world({ feed: jobs(2), source: { pollEveryMinutes: 1440, nextDueAt: NOW } });
+  const starts = [];
+  const end = NOW + 7 * DAY;
+  for (let tick = NOW; tick < end; tick += 10 * 60_000) {
+    w.t = tick + (tick / 600_000 % 7) * 1000 + 3000; // 3 to 9 seconds late
+    const summary = await w.run();
+    if (summary.status === 'ran') starts.push(w.t);
+  }
+  assert.equal(starts.length, 7);
+  const timeOfDay = starts.map((t) => (t - NOW) % DAY);
+  assert.ok(Math.max(...timeOfDay) - Math.min(...timeOfDay) < 10 * 60_000, JSON.stringify(timeOfDay));
+  assert.ok(timeOfDay.every((x) => x < 60_000), 'no drift to a later tick');
+});
+
+test('cadence: an item that failed to process (a Firestore error) is retried at the floor, not a day later', async () => {
+  const w = world({ feed: jobs(2), source: { pollEveryMinutes: 1440 } });
+  const collection = w.db.collection.bind(w.db);
+  let failLookups = true;
+  w.db.collection = (name) => {
+    const ref = collection(name);
+    if (name !== 'externalProjects' || !failLookups) return ref;
+    return new Proxy(ref, { get: (target, prop) => (prop === 'where' ? (field, ...rest) => { if (field === 'fingerprint') throw new Error('firestore unavailable'); return target.where(field, ...rest); } : typeof target[prop] === 'function' ? target[prop].bind(target) : target[prop]) });
+  };
+  const start = w.t;
+  const summary = await w.run();
+  assert.equal(summary.itemFailures, 2);
+  assert.equal(w.source().nextDueAt, start + HOUR);
+  failLookups = false;
+  w.t = w.source().nextDueAt;
+  const again = await w.run();
+  assert.equal(again.itemFailures, 0);
+  assert.equal(w.source().nextDueAt, w.t + 1435 * 60_000);
+});

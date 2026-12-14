@@ -292,10 +292,70 @@ test('CLI exits 2 with a usage line before any Firestore access', () => {
     ['source', 'drushimavodot', '--project', 'p'], // no operation
     ['list', '--project', 'p', '--out', 'file.txt'],
     ['list', '--project', 'p', '--status', 'expired'],
+    ['source', 'drushimavodot', '--cadence', 'daily', '--project', 'p'],
+    ['source', 'drushimavodot', '--cadence', '90.5', '--project', 'p'],
+    ['source', 'drushimavodot', '--cadence', '1440', '--disable', '--project', 'p'], // two operations
   ];
   for (const args of cases) {
     const run = runCli(args);
     assert.equal(run.status, 2, `${args.join(' ')} -> ${run.status}: ${run.stderr}`);
     assert.match(run.stderr, /usage:|--project/);
   }
+});
+
+// ---- --cadence ----------------------------------------------------------------------------------------------------
+
+const MIN = 60_000;
+const cadenceSource = (extra = {}) => storedSource({ lastCompletePullAt: NOW - 10 * MIN, nextDueAt: NOW + 50 * MIN, ...extra });
+const sourceDoc = (db) => db.docs('externalSources')[SRC];
+
+test('cadence: out of range or unknown input is refused and writes nothing', async () => {
+  const db = setup({ source: cadenceSource() });
+  for (const minutes of [59, 0, -5, 1441, 90.5, Number.NaN]) {
+    assert.equal((await setSource(db, SRC, { kind: 'cadence', minutes }, ctx)).code, 'CADENCE_OUT_OF_RANGE', String(minutes));
+  }
+  assert.equal((await setSource(db, 'unknown', { kind: 'cadence', minutes: 1440 }, ctx)).code, 'NOT_FOUND');
+  assert.equal(sourceDoc(db).pollEveryMinutes, undefined);
+  assert.equal(audits(db).length, 0);
+});
+
+test('cadence: a dry run writes nothing, a commit writes the field and an audit record', async () => {
+  const db = setup({ source: cadenceSource() });
+  const dry = await setSource(db, SRC, { kind: 'cadence', minutes: 1440 }, { ...ctx, commit: false });
+  assert.equal(dry.ok, true);
+  assert.equal(dry.applied, false);
+  assert.equal(sourceDoc(db).pollEveryMinutes, undefined);
+  assert.equal(audits(db).length, 0);
+  const done = await setSource(db, SRC, { kind: 'cadence', minutes: 1440 }, ctx);
+  assert.equal(done.applied, true);
+  assert.equal(sourceDoc(db).pollEveryMinutes, 1440);
+  assert.equal(audits(db).length, 1);
+  assert.equal(audits(db)[0].action, 'external.source.cadence');
+  assert.equal(audits(db)[0].actorUid, 'script:tester');
+});
+
+test('cadence: a slower cadence never pulls early; a faster one applies at once; default clears the field', async () => {
+  const db = setup({ source: cadenceSource() });
+  await setSource(db, SRC, { kind: 'cadence', minutes: 1440 }, ctx);
+  assert.equal(sourceDoc(db).nextDueAt, NOW + 50 * MIN, 'min(current, last pull + 1435 min) keeps the earlier time');
+
+  const fast = setup({ source: cadenceSource({ pollEveryMinutes: 1440, nextDueAt: NOW - 10 * MIN + 1435 * MIN }) });
+  await setSource(fast, SRC, { kind: 'cadence', minutes: 120 }, ctx);
+  assert.equal(sourceDoc(fast).pollEveryMinutes, 120);
+  assert.equal(sourceDoc(fast).nextDueAt, NOW - 10 * MIN + 115 * MIN, 'last pull + (120 - 5) minutes');
+
+  await setSource(fast, SRC, { kind: 'cadence', minutes: 'default' }, ctx);
+  assert.equal('pollEveryMinutes' in sourceDoc(fast), false);
+  assert.equal(sourceDoc(fast).nextDueAt, NOW - 10 * MIN + 60 * MIN, 'back at the floor');
+  assert.equal(sourceDoc(fast).enabled, true, 'the rest of the document is kept');
+});
+
+test('cadence: stats print the effective cadence and when the cards stop being shown', async () => {
+  const db = setup({ source: cadenceSource({ pollEveryMinutes: 1440 }) });
+  const daily = await stats(db, SRC);
+  assert.equal(daily.pollEveryMinutes, 1440);
+  assert.equal(daily.visibleUntil, NOW - 10 * MIN + 1560 * MIN);
+  const plain = await stats(setup({ source: cadenceSource() }), SRC);
+  assert.equal(plain.pollEveryMinutes, 60);
+  assert.equal(plain.visibleUntil, NOW - 10 * MIN + 180 * MIN);
 });

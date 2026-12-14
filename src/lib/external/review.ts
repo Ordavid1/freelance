@@ -6,6 +6,7 @@
 // (`actorUid: script:<actor>`, like scripts/headhunters/review.ts) in the same transaction as the change.
 import type { Firestore } from 'firebase-admin/firestore';
 import { EXTERNAL_CLASSIFY_PROMPT_VERSION } from './classify.ts';
+import { effectivePollMinutes, isValidPollMinutes, nextDueAfterPull, staleAfterMs } from './cadence.ts';
 import { AUDIT_MODULUS, REVIEW_APPROVABLE, shouldAudit } from './decide.ts';
 import { meetsThresholds, type EvalMetrics } from './eval.ts';
 import { getAdapter } from './registry.ts';
@@ -310,11 +311,14 @@ export async function resolveReport(db: Firestore, id: string, options: Context 
 // ---------------------------------------------------------------------------------------------
 
 export type SourceOp =
-  | { kind: 'enable' } | { kind: 'disable' } | { kind: 'pause'; reason: string } | { kind: 'resume' } | { kind: 'autoPublish'; on: boolean } | { kind: 'reset-baseline' };
+  | { kind: 'enable' } | { kind: 'disable' } | { kind: 'pause'; reason: string } | { kind: 'resume' } | { kind: 'autoPublish'; on: boolean } | { kind: 'reset-baseline' }
+  | { kind: 'cadence'; minutes: number | 'default' };
 
 /**
  * `--enable` creates `externalSources/<id>` when absent (trust 0 / off) and only for a registered adapter. `--resume`
- * clears the pause and the failure count. `--auto-publish on` is REFUSED unless `trust.reviewed >= 25` and the stored
+ * clears the pause and the failure count. `--cadence <minutes>|default` sets the pull cadence (an integer from the licence
+ * floor to 1440; `default` clears it) and moves `nextDueAt` to the earlier of the current one and the last complete pull
+ * plus the new gap, so a faster cadence applies at once and a slower one never pulls early. `--auto-publish on` is REFUSED unless `trust.reviewed >= 25` and the stored
  * `eval` is for the CURRENT prompt version and meets the thresholds; turning it off is always allowed.
  */
 export async function setSource(db: Firestore, sourceId: string, op: SourceOp, context: Context): Promise<{ ok: true; applied: boolean; change: string } | Refusal> {
@@ -341,6 +345,32 @@ export async function setSource(db: Firestore, sourceId: string, op: SourceOp, c
           const snapshot = await tx.get(ref);
           const { pausedReason: _cleared, ...rest } = snapshot.data() as StoredSource;
           tx.set(ref, { ...rest, failures: 0 });
+        });
+      };
+    } else if (op.kind === 'cadence') {
+      const adapter = getAdapter(sourceId);
+      if (!adapter) return { ok: false, code: 'UNKNOWN_SOURCE' };
+      if (op.minutes !== 'default' && !isValidPollMinutes(op.minutes, adapter.licence)) return { ok: false, code: 'CADENCE_OUT_OF_RANGE' };
+      const requested = op.minutes;
+      // Everything that depends on the stored document is computed from the snapshot read inside the transaction, so a pull
+      // that finishes meanwhile is never overwritten with older times. The dry run reports from the earlier read.
+      const apply = (current: StoredSource): { next: StoredSource; nextDueAt?: number } => {
+        const { pollEveryMinutes: _cleared, ...rest } = current;
+        void _cleared;
+        const next: StoredSource = requested === 'default' ? rest : { ...rest, pollEveryMinutes: requested };
+        if (typeof current.lastCompletePullAt !== 'number' || typeof current.nextDueAt !== 'number') return { next };
+        const nextDueAt = Math.min(current.nextDueAt, nextDueAfterPull(current.lastCompletePullAt, adapter.licence, next));
+        return { next: { ...next, nextDueAt }, nextDueAt: nextDueAt === current.nextDueAt ? undefined : nextDueAt };
+      };
+      const preview = apply(source);
+      const minutes = effectivePollMinutes(adapter.licence, preview.next);
+      change = requested === 'default' ? `cadence: default (${minutes} min, the licence floor)` : `cadence: every ${minutes} min`;
+      if (preview.nextDueAt !== undefined) change += `; next pull due ${new Date(preview.nextDueAt).toISOString()}`;
+      write = async () => {
+        // A transaction that rewrites the document, so `default` can drop the field (as --resume and --reset-baseline do).
+        await db.runTransaction(async (tx) => {
+          const snapshot = await tx.get(ref);
+          tx.set(ref, apply(snapshot.data() as StoredSource).next);
         });
       };
     } else if (op.kind === 'reset-baseline') {
@@ -379,6 +409,8 @@ export async function setSource(db: Firestore, sourceId: string, op: SourceOp, c
 export type SourceStats = {
   sourceId: string; byStatus: Record<string, number>; holdReasons: Record<string, number>; pendingAudit: number;
   suppressions: Record<string, number>; openReports: number; trust: { reviewed: number; autoPublish: boolean } | null; paused: string | null; enabled: boolean;
+  /** Effective pull cadence in minutes, and when the source's listings stop being shown without a new complete pull (epoch ms). */
+  pollEveryMinutes: number | null; visibleUntil: number | null;
 };
 
 /** Counts only: no title, organisation or text of any listing. */
@@ -394,9 +426,13 @@ export async function stats(db: Firestore, sourceId: string): Promise<SourceStat
     if (listing.status === 'held') for (const reason of listing.hold?.reasons ?? []) holdReasons[reason] = (holdReasons[reason] ?? 0) + 1;
   }
   for (const { suppression } of suppressions) suppressionCounts[suppression.reason] = (suppressionCounts[suppression.reason] ?? 0) + 1;
+  const adapter = getAdapter(sourceId);
+  const last = source?.lastCompletePullAt;
   return {
     sourceId, byStatus, holdReasons, pendingAudit, suppressions: suppressionCounts,
     openReports: reports.filter(({ report }) => report.sourceId === sourceId).length,
     trust: source?.trust ?? null, paused: source?.pausedReason ?? null, enabled: source?.enabled === true,
+    pollEveryMinutes: adapter ? effectivePollMinutes(adapter.licence, source) : null,
+    visibleUntil: adapter && typeof last === 'number' ? last + staleAfterMs(adapter.licence, source) : null,
   };
 }

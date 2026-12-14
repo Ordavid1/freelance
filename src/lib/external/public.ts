@@ -1,6 +1,7 @@
 // Public view of a stored listing. Pure: no Firestore, no server-only. The public shape is built field by field,
 // never by spreading the stored document, so classification detail, hold reasons, hashes, the fingerprint and
 // audit marks cannot reach a card even if the stored shape grows.
+import { staleAfterMs } from './cadence.ts';
 import type { SourceAdapter, SourceLicence } from './licence.ts';
 import { isHostAllowedForSource } from './policy.ts';
 import { validateAdapter } from './registry.ts';
@@ -15,7 +16,8 @@ export function isVisible(listing: Pick<StoredListing, 'status' | 'expiresAt'>, 
 
 /**
  * Whether a source's listings may be shown at all. If the pulls stop, the section empties: a job that left the
- * source's site must not be shown, so the last complete pull must be younger than three polling intervals.
+ * source's site must not be shown, so the last complete pull must be younger than the source's cadence plus two
+ * licence floors (`staleAfterMs`: 180 minutes at an hourly source, 26 hours at a daily one).
  */
 export function sourceIsLive(source: StoredSource | null | undefined, licence: Pick<SourceLicence, 'minIntervalMinutes'>, now: number): boolean {
   if (!source || source.enabled !== true) return false;
@@ -23,7 +25,7 @@ export function sourceIsLive(source: StoredSource | null | undefined, licence: P
   if (source.surfaces?.feed !== true) return false;
   const last = source.lastCompletePullAt;
   if (typeof last !== 'number' || !Number.isFinite(last)) return false;
-  return now - last <= 3 * licence.minIntervalMinutes * 60_000;
+  return now - last <= staleAfterMs(licence, source);
 }
 
 /** Read-time licence check: any problem with the adapter now (stale evidence, a blocked host) hides the whole source. */
