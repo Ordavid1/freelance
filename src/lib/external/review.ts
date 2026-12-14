@@ -351,23 +351,26 @@ export async function setSource(db: Firestore, sourceId: string, op: SourceOp, c
       const adapter = getAdapter(sourceId);
       if (!adapter) return { ok: false, code: 'UNKNOWN_SOURCE' };
       if (op.minutes !== 'default' && !isValidPollMinutes(op.minutes, adapter.licence)) return { ok: false, code: 'CADENCE_OUT_OF_RANGE' };
-      const next = { ...source, ...(op.minutes === 'default' ? { pollEveryMinutes: undefined } : { pollEveryMinutes: op.minutes }) };
-      const minutes = effectivePollMinutes(adapter.licence, next);
-      change = op.minutes === 'default' ? `cadence: default (${minutes} min, the licence floor)` : `cadence: every ${minutes} min`;
-      const patch: Record<string, unknown> = {};
-      if (typeof source.lastCompletePullAt === 'number' && typeof source.nextDueAt === 'number') {
-        const candidate = nextDueAfterPull(source.lastCompletePullAt, adapter.licence, next);
-        patch.nextDueAt = Math.min(source.nextDueAt, candidate);
-        if (patch.nextDueAt !== source.nextDueAt) change += `; next pull due ${new Date(patch.nextDueAt as number).toISOString()}`;
-      }
-      const minutesToStore = op.minutes;
+      const requested = op.minutes;
+      // Everything that depends on the stored document is computed from the snapshot read inside the transaction, so a pull
+      // that finishes meanwhile is never overwritten with older times. The dry run reports from the earlier read.
+      const apply = (current: StoredSource): { next: StoredSource; nextDueAt?: number } => {
+        const { pollEveryMinutes: _cleared, ...rest } = current;
+        void _cleared;
+        const next: StoredSource = requested === 'default' ? rest : { ...rest, pollEveryMinutes: requested };
+        if (typeof current.lastCompletePullAt !== 'number' || typeof current.nextDueAt !== 'number') return { next };
+        const nextDueAt = Math.min(current.nextDueAt, nextDueAfterPull(current.lastCompletePullAt, adapter.licence, next));
+        return { next: { ...next, nextDueAt }, nextDueAt: nextDueAt === current.nextDueAt ? undefined : nextDueAt };
+      };
+      const preview = apply(source);
+      const minutes = effectivePollMinutes(adapter.licence, preview.next);
+      change = requested === 'default' ? `cadence: default (${minutes} min, the licence floor)` : `cadence: every ${minutes} min`;
+      if (preview.nextDueAt !== undefined) change += `; next pull due ${new Date(preview.nextDueAt).toISOString()}`;
       write = async () => {
         // A transaction that rewrites the document, so `default` can drop the field (as --resume and --reset-baseline do).
         await db.runTransaction(async (tx) => {
           const snapshot = await tx.get(ref);
-          const { pollEveryMinutes: _cleared, ...rest } = snapshot.data() as StoredSource;
-          void _cleared;
-          tx.set(ref, { ...rest, ...patch, ...(minutesToStore === 'default' ? {} : { pollEveryMinutes: minutesToStore }) });
+          tx.set(ref, apply(snapshot.data() as StoredSource).next);
         });
       };
     } else if (op.kind === 'reset-baseline') {
