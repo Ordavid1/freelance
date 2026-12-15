@@ -34,6 +34,7 @@ function world({ seed = {}, user = owner, moderator = null, env = {} } = {}) {
   let slug = 0;
   const stubs = {
     'next/server': { NextResponse },
+    '@/lib/notifications/headhunter-outbox': { kickHeadhunterMailJob() {} },
     'next/cache': { unstable_cache: (fn) => fn, revalidateTag: (tag) => state.revalidated.push(tag) },
     'node:crypto': { createHash, randomUUID: () => `slug-${++slug}` },
     'firebase-admin/firestore': { FieldValue: { serverTimestamp: () => 'SERVER_TS', delete: () => DELETE_FIELD }, FieldPath: {} },
