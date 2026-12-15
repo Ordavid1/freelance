@@ -150,7 +150,8 @@ export function ProfileStudio({ userId }: { userId: string }) {
       if (response.ok) {
         const data = await response.json();
         if (data.profile) {
-          const website = data.profile.website || (data.profile.portfolio?.match(/https?:\/\/[^\s)]+/g) || []).find((url: string) => !/github\.com|linkedin\.com|dribbble\.com/i.test(url)) || '';
+          // Infer a website only for legacy profiles with no website field; an empty string means the member removed it.
+          const website = typeof data.profile.website === 'string' ? data.profile.website : (data.profile.portfolio?.match(/https?:\/\/[^\s)]+/g) || []).find((url: string) => !/github\.com|linkedin\.com|dribbble\.com/i.test(url)) || '';
           setProfile({ ...blank, ...data.profile, website, portfolio: data.profile.website ? withPortfolioWebsite(data.profile.portfolio || '', undefined, data.profile.website) : data.profile.portfolio || '' });
           if (website) setLinks((current) => ({ ...current, Website: website }));
         }
