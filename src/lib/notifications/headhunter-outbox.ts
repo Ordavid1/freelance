@@ -23,7 +23,7 @@ const MAX_BACKOFF_MS = 3_600_000;
 const MAIL_OFF_DEFER_MS = 15 * 60_000;
 const EMAIL_SHAPE = /^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[^\s@<>(),;:"]{2,}$/;
 
-type Job = DecisionMailInput & { uid: string; attempts: number };
+type Job = DecisionMailInput & { uid: string; attempts: number; to?: string[] };
 const jobsCollection = () => firestore().collection(HEADHUNTER_MAIL_OUTBOX_COLLECTION);
 
 export const normalizeEmail = (value: unknown): string | null => {
@@ -81,7 +81,7 @@ export async function processHeadhunterMailJob(jobId: string): Promise<Headhunte
       const attempts = (data.attempts || 0) + 1;
       const leaseUntil = now + LEASE_MS;
       tx.update(ref, { state: 'running' satisfies JobState, attempts, leaseUntil, nextAt: leaseUntil });
-      return { uid: String(data.uid), action: data.action, handle: String(data.handle), displayName: String(data.displayName), ...(data.reason ? { reason: String(data.reason) } : {}), ...(data.trial ? { trial: true } : {}), attempts };
+      return { uid: String(data.uid), action: data.action, handle: String(data.handle), displayName: String(data.displayName), ...(data.reason ? { reason: String(data.reason) } : {}), ...(data.trial ? { trial: true } : {}), ...(Array.isArray(data.to) && data.to.length ? { to: data.to.map(String) } : {}), attempts };
     });
     if (claim === null) return 'skipped';
     if (claim === 'deferred') { console.info(JSON.stringify({ event: 'headhunter_mail_deferred', reason: 'mail_not_configured' })); return 'deferred'; }
@@ -90,7 +90,10 @@ export async function processHeadhunterMailJob(jobId: string): Promise<Headhunte
     try {
       const mail = buildDecisionMail(claim);
       if (!mail) { await finish('skipped', { skipReason: 'not_mailed' }); return 'skipped'; }
-      const recipients = await resolveRecipients(claim.uid);
+      // Recipients are resolved once and pinned on the job: a retry must send the same payload, or Resend refuses the reused
+      // idempotency key and an address edit between attempts would wedge the job until it fails.
+      const recipients = claim.to ? { to: claim.to } as Awaited<ReturnType<typeof resolveRecipients>> : await resolveRecipients(claim.uid);
+      if (!claim.to && recipients.to.length) await ref.update({ to: recipients.to });
       if (!recipients.to.length) {
         await finish('skipped', { skipReason: recipients.reason });
         console.info(JSON.stringify({ event: 'headhunter_mail_skipped', action: claim.action, reason: recipients.reason }));
@@ -121,10 +124,14 @@ export async function processHeadhunterMailJob(jobId: string): Promise<Headhunte
 }
 
 /** Sweep for due jobs. Single-field query only (no composite index); finished jobs drop out because nextAt is removed. */
-export async function processDueHeadhunterMailJobs(limit = 25) {
+export async function processDueHeadhunterMailJobs(limit = 25, budgetMs = 30_000) {
+  // The sweep shares the notifications scheduler call (180 s attempt deadline) with the digest, which takes up to 120 s:
+  // stop starting new jobs after the budget; the rest stay due for the next run.
+  const started = Date.now();
   const snapshot = await jobsCollection().where('nextAt', '<=', Date.now()).orderBy('nextAt').limit(limit).get();
   const counts = { due: snapshot.docs.length, sent: 0, retry: 0, failed: 0, skipped: 0, deferred: 0 };
   for (const doc of snapshot.docs) {
+    if (Date.now() - started > budgetMs) break;
     const result = await processHeadhunterMailJob(doc.id);
     if (result === 'done') counts.sent++;
     else if (result === 'retry') counts.retry++;

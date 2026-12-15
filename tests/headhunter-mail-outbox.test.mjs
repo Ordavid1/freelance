@@ -210,6 +210,30 @@ test('outbox: an expired lease is re-claimed, a live one is not', async () => {
   assert.equal(w.sent.length, 1);
 });
 
+test('outbox: recipients are pinned on the job at the first attempt, so a retry resends the same payload under the same key', async () => {
+  const payloads = [];
+  let fail = true;
+  const w = loadOutbox({ send: async (payload) => { payloads.push(plain(payload.to)); return fail ? { error: { message: 'rate' } } : { data: { id: 'm1' } }; } });
+  await seedJob(w);
+  assert.equal(await w.module.processHeadhunterMailJob('job-1'), 'retry');
+  assert.deepEqual(plain(w.db.docs(COLLECTION)['job-1'].to), ['owner@example.com', 'jobs@ofek.example']);
+  w.db.docs('headhunters').u1.contact = { email: 'changed@ofek.example' };
+  w.db.docs(COLLECTION)['job-1'].nextAt = 0;
+  fail = false;
+  assert.equal(await w.module.processHeadhunterMailJob('job-1'), 'done');
+  assert.deepEqual(payloads[1], payloads[0], 'the retry does not pick up the edited address');
+});
+
+test('sweep: stops starting jobs once its time budget is spent; the rest stay due', async () => {
+  const w = loadOutbox();
+  await seedJob(w, 'a');
+  await seedJob(w, 'b');
+  const counts = await w.module.processDueHeadhunterMailJobs(25, -1);
+  assert.equal(counts.due, 2);
+  assert.equal(counts.sent, 0);
+  assert.equal(w.db.docs(COLLECTION).a.state, 'pending');
+});
+
 test('sweep: sends only due jobs; kick schedules the job after the response and never throws outside a request', async () => {
   const w = loadOutbox();
   await seedJob(w, 'due');
