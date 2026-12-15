@@ -47,14 +47,20 @@ export function formatPay(pay: ExternalPay): string {
 // A fixed zone so the collection date reads the same on the server and in the browser.
 const collectedDate = (ms: number) => new Intl.DateTimeFormat('he-IL', { timeZone: 'Asia/Jerusalem', day: 'numeric', month: 'numeric', year: 'numeric' }).format(new Date(ms));
 
+/** The listing's site as people know it (`drushimavodot.co.il`), from the card's own link; empty when it cannot be read. */
+export function displayHost(url: string): string {
+  try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; }
+}
+
 export function ExternalProjectCard({ item, now, onReport }: ExternalCardProps) {
   if (!isSafeHttpsUrl(item.sourceUrl)) return null;
   const pay = item.pay ? formatPay(item.pay) : '';
+  const sourceHost = displayHost(item.sourceUrl);
   const workMode = item.workMode === 'unknown' ? null : WORK_MODE_LABEL[item.workMode];
   return (
     <article className={styles.card}>
       <div className={styles.tags}>
-        <span className={`${styles.pill} ${styles.source}`}>{CARD_COPY.sourcePill(item.sourceName)}</span>
+        <span className={`${styles.pill} ${styles.source}`}>{CARD_COPY.sourcePill}</span>
         <span className={styles.pill}>{MARKET_LABEL[item.market]}</span>
         {workMode && <span className={styles.pill}>{workMode}</span>}
       </div>
@@ -83,6 +89,7 @@ export function ExternalProjectCard({ item, now, onReport }: ExternalCardProps) 
         aria-label={CARD_COPY.openAriaLabel(item.sourceName)}
         data-analytics-id={ANALYTICS_IDS.open(item.sourceId)}
       >{CARD_COPY.open}</a>
+      {sourceHost && <p className={styles.sourceHost} dir="ltr">{sourceHost}</p>}
       <p className={styles.disclosure}>{CARD_COPY.disclosure}</p>
       <button type="button" className={styles.report} data-analytics-id={ANALYTICS_IDS.reportOpen(item.sourceId)} onClick={(event) => onReport(item, event.currentTarget)}>{CARD_COPY.report}</button>
     </article>

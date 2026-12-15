@@ -12,8 +12,6 @@ export const SECTION_COPY = {
   rowLabels: { workMode: 'אופן עבודה', category: 'תחום', market: 'מיקום' },
   allFilter: 'הכול',
   showMore: 'הצג עוד',
-  sourcesFooter: 'מקורות:',
-  sourceLinkLabel: (name: string) => `${name} (נפתח בכרטיסייה חדשה)`,
 } as const;
 
 export const MARKET_LABEL: Record<Exclude<ExternalMarket, 'unclear'>, string> = { israel: 'בישראל', abroad: 'מחוץ לישראל' };
@@ -21,7 +19,8 @@ export const MARKET_LABEL: Record<Exclude<ExternalMarket, 'unclear'>, string> = 
 export const WORK_MODE_LABEL: Record<Exclude<ExternalWorkMode, 'unknown'>, string> = { remote: 'מרחוק', hybrid: 'היברידי', onsite: 'במשרד' };
 
 export const CARD_COPY = {
-  sourcePill: (sourceName: string) => `מקור חיצוני · ${sourceName}`,
+  // Or, 15-12-26: the pill says only this; the source's address is shown in small letters under the open button.
+  sourcePill: 'מקור חיצוני',
   open: 'לפרטים באתר המקור',
   openAriaLabel: (sourceName: string) => `לפרטים באתר המקור, ${sourceName} (נפתח בכרטיסייה חדשה)`,
   disclosure: 'המודעה לא פורסמה ב־Freelance Place ואין לנו קשר למפרסם. הגשה, שיחה ותשלום מתנהלים מחוץ לפלטפורמה.',

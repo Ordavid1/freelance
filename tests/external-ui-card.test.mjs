@@ -43,9 +43,11 @@ test('isSafeHttpsUrl accepts only parseable https', () => {
 
 test('card shows every required element', () => {
   const html = render(item({ pay: { min: 12000, max: 15000, currency: 'ILS', period: 'month' } }));
-  for (const text of ['מקור חיצוני · דרושים אבודות', 'בישראל', 'מרחוק', 'מפתח/ת Full Stack', 'חברת דוגמה', 'תל אביב', '12,000–15,000 ₪ לחודש', 'פורסם לפני 3 ימים', 'נאסף 7.12.2026', 'לפרטים באתר המקור',
+  for (const text of ['מקור חיצוני', 'example.co.il', 'בישראל', 'מרחוק', 'מפתח/ת Full Stack', 'חברת דוגמה', 'תל אביב', '12,000–15,000 ₪ לחודש', 'פורסם לפני 3 ימים', 'נאסף 7.12.2026', 'לפרטים באתר המקור',
     'המודעה לא פורסמה ב־Freelance Place ואין לנו קשר למפרסם. הגשה, שיחה ותשלום מתנהלים מחוץ לפלטפורמה.', 'המודעה שלך? בקשת הסרה או שיוך לחשבון']) assert.ok(html.includes(text), text);
   assert.ok(!html.includes('תקציר אוטומטי'));
+  assert.ok(!html.includes('מקור חיצוני ·'), 'the pill carries no source name');
+  assert.ok(!html.includes('www.example.co.il<'), 'the host is shown without www');
 });
 
 test('title is dir=auto inside bdi', () => {

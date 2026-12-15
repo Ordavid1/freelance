@@ -82,17 +82,6 @@ export default function ExternalOpportunities({ initialData }: { initialData?: S
       {hasMore(visible.length, filtered.length) ? (
         <button type="button" className={`${styles.more}`} data-analytics-id={ANALYTICS_IDS.showMore} onClick={() => setShown((current) => nextShown(current, filtered.length))}>{SECTION_COPY.showMore}</button>
       ) : null}
-      {data.sources.length > 0 ? (
-        <p className={styles.sources}>
-          {SECTION_COPY.sourcesFooter}{' '}
-          {data.sources.map((source, index) => (
-            <span key={source.id}>
-              {index > 0 ? ', ' : ''}
-              <a href={source.url} target="_blank" rel="noopener noreferrer nofollow">{SECTION_COPY.sourceLinkLabel(source.name)}</a>
-            </span>
-          ))}
-        </p>
-      ) : null}
       {report ? <ExternalReportDialog item={report} onClose={closeReport} /> : null}
     </section>
   );
