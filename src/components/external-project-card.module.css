@@ -17,5 +17,6 @@
 .open:hover{background:#34384e}
 .open:focus-visible,.report:focus-visible{outline:3px solid #5544c2;outline-offset:3px}
 .disclosure{margin:0;font-size:12px;line-height:1.7;color:#4a4f60}
+.sourceHost{justify-self:start;margin:-6px 0 0;font-size:11px;line-height:1.4;color:#6b7065}
 .report{justify-self:start;min-height:44px;padding:0;border:0;background:none;color:#3d4152;font:inherit;font-size:12px;text-decoration:underline;cursor:pointer}
 @media(min-width:761px){.card{padding:28px}.title{font-size:21px}}

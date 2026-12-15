@@ -99,14 +99,14 @@ test('empty initialData renders nothing', () => {
   assert.equal(render({ initialData: { items: [], sources } }), '');
 });
 
-test('30 items: heading, intro, 12 cards, show-more button, source footer', () => {
+test('30 items: heading, intro, 12 cards, show-more button, no sources footer', () => {
   const html = render({ initialData: { items: many(30), sources } });
   assert.match(html, /<section[^>]*aria-labelledby="/);
   assert.match(html, /הזדמנויות מהרשת/);
   assert.equal(html.match(/data-card=/g).length, 12);
   assert.match(html, /data-analytics-id="external-show-more"[^>]*>הצג עוד</);
-  assert.match(html, /href="https:\/\/source\.example\/"[^>]*target="_blank"[^>]*rel="noopener noreferrer nofollow"/);
-  assert.match(html, /מקור לדוגמה \(נפתח בכרטיסייה חדשה\)/);
+  assert.doesNotMatch(html, /href="https:\/\/source\.example\/"/);
+  assert.doesNotMatch(html, /מקורות:/);
   assert.match(html, /aria-pressed="true"/);
   assert.doesNotMatch(html, /data-dialog/);
 });
@@ -138,8 +138,3 @@ test('each chip row is a named group, so identical "הכול" buttons are told a
   for (const label of ['אופן עבודה', 'תחום', 'מיקום']) assert.match(html, new RegExp(`role="group" aria-label="${label}"`));
 });
 
-test('the sources footer shows the feed\'s full attribution string, domain part included', () => {
-  const full = 'דרושים - עבודות (drushimavodot.co.il)';
-  const html = render({ initialData: { items: many(2), sources: [{ id: 'drushimavodot', name: full, url: 'https://www.drushimavodot.co.il/' }] } });
-  assert.match(html, /דרושים - עבודות \(drushimavodot\.co\.il\)/);
-});
