@@ -202,7 +202,7 @@ const call = (route, method, path, payload) => route[method](new Request(`${SITE
 
 function world({ seed = {}, moderator = null, now = T0 } = {}) {
   const db = createFakeFirestore({ config: { headhunters: { enabled: true, applicationsOpen: true } }, ...seed });
-  const ctx = { moderator, revalidated: [], announced: [], mails: [], now };
+  const ctx = { moderator, revalidated: [], announced: [], kicked: [], now };
   let slug = 0;
   const stubs = {
     'next/server': { NextResponse, after: (task) => task() },
@@ -220,7 +220,7 @@ function world({ seed = {}, moderator = null, now = T0 } = {}) {
     '@/lib/seo/indexnow': { submitIndexNow: async (urls) => { ctx.announced.push(...urls); } },
     '@/lib/projects/events': { onProjectPublished: (...args) => { ctx.announced.push(['project', args[2]?.minisiteHandle ?? null]); }, onProjectClosed: () => {} },
     '@/lib/db/projects': { listFeedProjects: async () => [], toPublicProject: (id, data) => ({ slug: id, title: data.title }) },
-    '../notifications/headhunter-mail.ts': { sendHeadhunterDecisionMail: async (uid, input) => { ctx.mails.push(input); } },
+    '@/lib/notifications/headhunter-outbox': { kickHeadhunterMailJob: (id) => { ctx.kicked.push(id); } },
   };
   const load = (file) => loadModule(file, { stubs, env: { ...env, XPLACE_IMPORT_ENABLED: 'true' } });
   return { db, ctx, routes: {
@@ -231,6 +231,7 @@ function world({ seed = {}, moderator = null, now = T0 } = {}) {
   } };
 }
 const stored = (w) => w.db.docs('headhunters')[owner.uid];
+const queued = (w) => Object.values(w.db.docs('headhunterMailOutbox'))[0];
 
 test('apply with the live-now option: straight to review below the threshold, flag stored; the default stays a draft', async () => {
   const fastWorld = world({ seed: { projects: projects(2) } });
@@ -283,8 +284,9 @@ test('approving a fast-track record below the threshold: allowed, trialEndsAt = 
   assert.equal(stored(w).eligibleAt, undefined, 'still not eligible: the standard rule has not been met');
   assert.equal(stored(w).approvedAt, 'SERVER_TS');
   assert.deepEqual(w.ctx.announced.filter((url) => typeof url === 'string'), [], 'a noindex trial page is not announced to IndexNow');
-  assert.equal(w.ctx.mails[0].trial, true);
-  assert.equal(w.ctx.mails[0].action, 'approve');
+  assert.equal(queued(w).trial, true);
+  assert.equal(queued(w).action, 'approve');
+  assert.deepEqual(w.ctx.kicked, Object.keys(w.db.docs('headhunterMailOutbox')), 'the route kicks the queued job');
 });
 
 test('approving a standard record below the threshold is still refused; at 10 it is approved with no trial', async () => {
@@ -297,7 +299,7 @@ test('approving a standard record below the threshold is still refused; at 10 it
   assert.equal((await moderate(ten, { uid: owner.uid, action: 'approve' })).status, 200);
   assert.equal(stored(ten).trialEndsAt, undefined);
   assert.equal(ten.ctx.announced.some((url) => typeof url === 'string'), true, 'a standard page is announced as before');
-  assert.equal(ten.ctx.mails[0].trial, undefined);
+  assert.equal(queued(ten).trial, undefined);
 });
 
 test('a re-approval never extends the window', async () => {
@@ -313,7 +315,7 @@ test('a fast-track record at 10 published projects at approval is eligible: the 
   assert.equal(response.status, 200);
   assert.equal(stored(w).eligibleAt, 'SERVER_TS');
   assert.equal(w.ctx.announced.some((url) => typeof url === 'string'), true, 'eligible: indexable, so announced');
-  assert.equal(w.ctx.mails[0].trial, undefined, 'no trial wording when the threshold is already met');
+  assert.equal(queued(w).trial, undefined, 'no trial wording when the threshold is already met');
 });
 
 test('the 10th project during the trial sets eligibleAt (sticky) and keeps it approved; the 9th does not', async () => {

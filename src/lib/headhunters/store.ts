@@ -5,10 +5,11 @@
 // Collections: `headhunters/{ownerUid}` and `handles/{handle}` (plan sections 3 and 4). Every multi-document
 // change is ONE transaction, and every transaction reads before it writes.
 import { FieldValue, type DocumentSnapshot, type Firestore, type Transaction } from 'firebase-admin/firestore';
-import { HANDLES_COLLECTION, HEADHUNTERS_COLLECTION, HEADHUNTER_RENAME_COOLDOWN_DAYS } from './constants.ts';
+import { HANDLES_COLLECTION, HEADHUNTERS_COLLECTION, HEADHUNTER_MAIL_OUTBOX_COLLECTION, HEADHUNTER_RENAME_COOLDOWN_DAYS } from './constants.ts';
 import { REVIEW_REASON_DISPLAY_NAME, REVIEW_REASON_FLAGGED_HANDLE, planCounter, type CounterPlan } from './counter.ts';
 import { countPublishedProjects, countsTowardHeadhunter, isEligible, type CountableProject } from './counting.ts';
 import { handleSkeleton } from './handle.ts';
+import { MAILED_ACTIONS } from './mail.ts';
 import { trialEndsAtFrom } from './trial.ts';
 import { nextStatus, type DecisionInput, type ModerationAction } from './moderation.ts';
 import type { HeadhunterInput, HeadhunterStatus } from './types.ts';
@@ -279,14 +280,16 @@ export async function reconcileHeadhunter(db: Firestore, uid: string, options: {
 // ---------------------------------------------------------------------------------------------
 
 export type DecisionResult =
-  | { ok: true; action: ModerationAction; from: HeadhunterStatus; to: HeadhunterStatus; handle: string; displayName: string; fastTrack: boolean; /** Threshold reached: the page is (or can become) indexable. */ eligible: boolean; trialEndsAt?: number }
+  | { ok: true; action: ModerationAction; from: HeadhunterStatus; to: HeadhunterStatus; handle: string; displayName: string; fastTrack: boolean; /** Threshold reached: the page is (or can become) indexable. */ eligible: boolean; trialEndsAt?: number; /** The decision email job queued in the same transaction (approve, reject, request-changes). */ mailJobId?: string }
   | { ok: false; code: 'NOT_FOUND' | 'INVALID_STATE' | 'NOT_ELIGIBLE' };
 
 const CLEARED = ['rejectedReason', 'suspendedReason', 'reviewReason'] as const;
 
 /**
  * Apply a moderator decision and write its `securityAuditEvents` entry in the same transaction. `actor` is the
- * moderator uid (API) or `script:<label>` (admin script). Approval recounts the projects first (plan 15: the counter is
+ * moderator uid (API) or `script:<label>` (admin script). A mailed decision (approve, reject, request-changes) also queues its
+ * email in `headhunterMailOutbox` in the same transaction, keyed by the audit entry id, so both paths mail the owner and a
+ * committed decision can never lose its email. Approval recounts the projects first (plan 15: the counter is
  * an optimisation, the recount is the truth), and requires the record to be eligible. Revoking never retires the handle.
  */
 export async function decideHeadhunter(db: Firestore, decision: DecisionInput & { actor: string; via: 'api' | 'script' }, at: number = Date.now()): Promise<DecisionResult> {
@@ -326,12 +329,24 @@ export async function decideHeadhunter(db: Firestore, decision: DecisionInput & 
       for (const field of CLEARED) patch[field] = FieldValue.delete();
     }
     tx.update(ref, patch);
-    tx.create(db.collection(AUDIT_COLLECTION).doc(), {
+    const auditRef = db.collection(AUDIT_COLLECTION).doc();
+    tx.create(auditRef, {
       actorUid: actor, targetUid: uid, action: `headhunter.${action}`, fromStatus: from, toStatus: to, via,
       ...(reason ? { reason } : {}), createdAt: now(),
     });
+    const handle = snapshot.get('handle') as string;
+    const displayName = snapshot.get('displayName') as string;
+    let mailJobId: string | undefined;
+    if (MAILED_ACTIONS.includes(action)) {
+      mailJobId = auditRef.id;
+      // The recipient addresses are read when the job runs, not copied here, so a changed or removed address is honoured.
+      tx.create(db.collection(HEADHUNTER_MAIL_OUTBOX_COLLECTION).doc(mailJobId), {
+        uid, action, handle, displayName, ...(reason ? { reason } : {}), ...(fastTrack && !eligible ? { trial: true } : {}),
+        state: 'pending', attempts: 0, nextAt: at, leaseUntil: 0, createdAt: now(),
+      });
+    }
     return {
-      ok: true, action, from, to, handle: snapshot.get('handle') as string, displayName: snapshot.get('displayName') as string, fastTrack, eligible,
+      ok: true, action, from, to, handle, displayName, fastTrack, eligible, ...(mailJobId ? { mailJobId } : {}),
       ...(trialEndsAt !== undefined ? { trialEndsAt } : millis(snapshot.get('trialEndsAt')) !== null ? { trialEndsAt: millis(snapshot.get('trialEndsAt')) as number } : {}),
     };
   });

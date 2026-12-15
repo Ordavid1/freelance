@@ -36,6 +36,8 @@ export const HEADHUNTER_KINDS = ['agency', 'independent'] as const;
 
 export const HEADHUNTERS_COLLECTION = 'headhunters';
 export const HANDLES_COLLECTION = 'handles';
+/** Transactional outbox of decision emails: one job per mailed decision, keyed by the audit entry id. Server-only (the rules deny all client access). */
+export const HEADHUNTER_MAIL_OUTBOX_COLLECTION = 'headhunterMailOutbox';
 /** Feature switch document. */
 export const HEADHUNTER_CONFIG = { collection: 'config', doc: 'headhunters' } as const;
 

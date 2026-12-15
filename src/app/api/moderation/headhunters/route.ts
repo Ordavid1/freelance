@@ -4,6 +4,7 @@ import { firestore } from '@/lib/db/firestore';
 import { HEADHUNTER_STATUSES } from '@/lib/headhunters/constants';
 import { onHeadhunterDecision } from '@/lib/headhunters/events';
 import { parseDecision } from '@/lib/headhunters/moderation';
+import { kickHeadhunterMailJob } from '@/lib/notifications/headhunter-outbox';
 import type { HeadhunterStatus } from '@/lib/headhunters/types';
 import { route } from '@/lib/security/policy';
 
@@ -36,7 +37,9 @@ export const POST = route('moderation.headhunter.decide', { body: { type: 'json'
     }
     // The tag and the page are derived from this record: drop the cached reads at once.
     invalidateHeadhunterCache(result.handle);
-    onHeadhunterDecision({ uid: parsed.value.uid, action: result.action, handle: result.handle, displayName: result.displayName, ...(result.fastTrack && !result.eligible ? { trial: true } : {}), ...(parsed.value.reason ? { reason: parsed.value.reason } : {}) });
+    onHeadhunterDecision({ action: result.action, handle: result.handle, ...(result.fastTrack && !result.eligible ? { trial: true } : {}) });
+    // The decision email is already queued in the decision's transaction: send it now; the 5-minute dispatcher sweeps it if this is lost.
+    kickHeadhunterMailJob(result.mailJobId);
     return Response.json({ ok: true, status: result.to, ...(result.fastTrack ? { fastTrack: true, ...(result.trialEndsAt !== undefined ? { trialEndsAt: result.trialEndsAt } : {}) } : {}) }, { headers: NO_STORE });
   } catch {
     return Response.json({ error: 'DECISION_UNAVAILABLE' }, { status: 503 });

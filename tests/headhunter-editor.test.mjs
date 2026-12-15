@@ -274,60 +274,18 @@ test('email: the origin comes from the site configuration', () => {
   assert.match(other.buildDecisionMail({ action: 'approve', handle: 'ofek-hr', displayName: 'x' }).text, /https:\/\/staging\.example\/ofek-hr/);
 });
 
-function loadSender({ sendResult = { data: { id: 'm1' } }, identity = { email: 'owner@example.com', emailVerified: true, disabled: false }, config = { RESEND_API_KEY: 're_x', SUPPORT_FROM_EMAIL: 'Freelance Place <support@freelance-place.com>' }, throws = false } = {}) {
-  const sent = [];
-  const module = loadModule('src/lib/notifications/headhunter-mail.ts', { env: { ...env, ...config }, stubs: {
-    resend: { Resend: class { constructor(key) { this.key = key; } emails = { send: async (message) => { if (throws) throw new Error('network'); sent.push(message); return sendResult; } }; } },
-    '@/lib/auth/firebase-admin': { adminAuth: () => ({ getUser: async () => identity }) },
-    '@/lib/support/config': { mailbox: (value) => (/@/.test(value) ? value : null) },
-  } });
-  return { module, sent };
-}
-const approval = { action: 'approve', handle: 'ofek-hr', displayName: 'אופק גיוס' };
-
-test('sender: delivers to the account address with the project-notification sender', async () => {
-  const { module, sent } = loadSender();
-  assert.equal(await module.sendHeadhunterDecisionMail('u1', approval), 'sent');
-  assert.equal(sent.length, 1);
-  assert.equal(sent[0].to, 'owner@example.com');
-  assert.equal(sent[0].from, 'Freelance Place <support@freelance-place.com>');
-  assert.match(sent[0].text, /https:\/\/freelance-place\.com\/ofek-hr/);
-});
-
-test('sender: skips without configuration, for unverified or disabled accounts and for silent actions', async () => {
-  assert.equal(await loadSender({ config: {} }).module.sendHeadhunterDecisionMail('u1', approval), 'skipped');
-  assert.equal(await loadSender({ identity: { email: 'a@b.example', emailVerified: false } }).module.sendHeadhunterDecisionMail('u1', approval), 'skipped');
-  assert.equal(await loadSender({ identity: { email: 'a@b.example', emailVerified: true, disabled: true } }).module.sendHeadhunterDecisionMail('u1', approval), 'skipped');
-  const { module, sent } = loadSender();
-  assert.equal(await module.sendHeadhunterDecisionMail('u1', { ...approval, action: 'suspend' }), 'skipped');
-  assert.equal(sent.length, 0);
-});
-
-test('sender: a provider error or a network failure is reported, never thrown', async () => {
-  assert.equal(await loadSender({ sendResult: { error: { message: 'rate' } } }).module.sendHeadhunterDecisionMail('u1', approval), 'failed');
-  assert.equal(await loadSender({ throws: true }).module.sendHeadhunterDecisionMail('u1', approval), 'failed');
-});
-
-test('decision hook: starts the email and never throws when the email module fails', async () => {
-  const calls = [];
+test('decision hook: announces the page, never throws, and sends no mail itself', () => {
+  const announced = [];
+  const load = (announce) => loadModule('src/lib/headhunters/events.ts', { env, stubs: { './indexnow.ts': { announceMinisites: announce } } });
+  const ok = load((handles) => announced.push(handles));
+  assert.doesNotThrow(() => ok.onHeadhunterDecision({ action: 'approve', handle: 'ofek-hr' }));
+  assert.doesNotThrow(() => ok.onHeadhunterDecision({ action: 'approve', handle: 'trial-hr', trial: true }));
+  assert.deepEqual(JSON.parse(JSON.stringify(announced)), [['ofek-hr']], 'a trial page is not announced');
   const warnings = [];
-  const load = (send) => loadModule('src/lib/headhunters/events.ts', { env, stubs: {
-    './indexnow.ts': { announceMinisites: () => {} },
-    '../notifications/headhunter-mail.ts': { sendHeadhunterDecisionMail: send },
-  } });
   const original = console.warn;
   console.warn = (...args) => warnings.push(args);
-  try {
-    const ok = load(async (uid, event) => { calls.push([uid, event.action]); return 'sent'; });
-    assert.doesNotThrow(() => ok.onHeadhunterDecision({ uid: 'u1', action: 'approve', handle: 'ofek-hr', displayName: 'x' }));
-    const failing = load(async () => { throw new Error('resend down'); });
-    assert.doesNotThrow(() => failing.onHeadhunterDecision({ uid: 'u1', action: 'reject', handle: 'ofek-hr', displayName: 'x', reason: 'abc' }));
-    const sync = load(() => { throw new Error('sync boom'); });
-    assert.doesNotThrow(() => sync.onHeadhunterDecision({ uid: 'u1', action: 'approve', handle: 'ofek-hr', displayName: 'x' }));
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  } finally { console.warn = original; }
-  assert.deepEqual(calls, [['u1', 'approve']]);
-  assert.ok(warnings.length >= 2, 'failures are logged as warnings');
+  try { assert.doesNotThrow(() => load(() => { throw new Error('boom'); }).onHeadhunterDecision({ action: 'reject', handle: 'ofek-hr' })); } finally { console.warn = original; }
+  assert.equal(warnings.length, 1);
 });
 
 // ---------------------------------------------------------------------------------------------
