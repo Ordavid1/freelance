@@ -151,7 +151,7 @@ export function ProfileStudio({ userId }: { userId: string }) {
         const data = await response.json();
         if (data.profile) {
           const website = data.profile.website || (data.profile.portfolio?.match(/https?:\/\/[^\s)]+/g) || []).find((url: string) => !/github\.com|linkedin\.com|dribbble\.com/i.test(url)) || '';
-          setProfile({ ...blank, ...data.profile, website, portfolio: withPortfolioWebsite(data.profile.portfolio || '', undefined, website) });
+          setProfile({ ...blank, ...data.profile, website, portfolio: data.profile.website ? withPortfolioWebsite(data.profile.portfolio || '', undefined, data.profile.website) : data.profile.portfolio || '' });
           if (website) setLinks((current) => ({ ...current, Website: website }));
         }
       }
