@@ -2,7 +2,7 @@
 import { trackEvent } from '@/lib/analytics';
 import { humanCheckHeaders } from '@/lib/security/human-token-client';
 import { compressProfileImage } from '@/lib/profile/compress-image';
-import { portfolioLink } from '@/lib/profile/portfolio-link';
+import { portfolioLink, withPortfolioWebsite } from '@/lib/profile/portfolio-link';
 import { aiProfileQuotaLabel, type AiProfileQuota } from '@/lib/membership/ai-quota';
 
 import { useEffect, useRef, useState } from 'react';
@@ -151,7 +151,7 @@ export function ProfileStudio({ userId }: { userId: string }) {
         const data = await response.json();
         if (data.profile) {
           const website = data.profile.website || (data.profile.portfolio?.match(/https?:\/\/[^\s)]+/g) || []).find((url: string) => !/github\.com|linkedin\.com|dribbble\.com/i.test(url)) || '';
-          setProfile({ ...blank, ...data.profile, website, portfolio: website });
+          setProfile({ ...blank, ...data.profile, website, portfolio: withPortfolioWebsite(data.profile.portfolio || '', undefined, website) });
           if (website) setLinks((current) => ({ ...current, Website: website }));
         }
       }
@@ -228,7 +228,7 @@ export function ProfileStudio({ userId }: { userId: string }) {
       if (approvedPlatform === 'Behance' && url.hostname !== 'behance.net' && !url.hostname.endsWith('.behance.net')) throw new Error('הוסיפו קישור לפרופיל או לפרויקט ציבורי ב־Behance.');
       const nextLinks = { ...links, [approvedPlatform]: url.href };
       setLinks(nextLinks);
-      if (approvedPlatform === 'Website') setProfile((current) => ({ ...current, website: url.href, portfolio: url.href }));
+      if (approvedPlatform === 'Website') setProfile((current) => ({ ...current, website: url.href, portfolio: withPortfolioWebsite(current.portfolio, current.website, url.href) }));
       try { sessionStorage.setItem(approvedLinksKey, JSON.stringify(nextLinks)); } catch { /* The approved link remains available in the current editor. */ }
       setLinkDrafts((current) => ({ ...current, [approvedPlatform]: url.href }));
       setNotice(`הקישור ל־${approvedPlatform} אושר ונוסף למקורות. הוא ייקרא בלחיצה על יצירת פרופיל בעזרת AI.`);
@@ -243,7 +243,7 @@ export function ProfileStudio({ userId }: { userId: string }) {
   function removeLink(platform: LinkPlatform) {
     const nextLinks = { ...links };
     delete nextLinks[platform];
-    if (platform === 'Website') setProfile((current) => ({ ...current, website: '', portfolio: '' }));
+    if (platform === 'Website') setProfile((current) => ({ ...current, website: '', portfolio: withPortfolioWebsite(current.portfolio, current.website, '') }));
     setLinks(nextLinks);
     try { sessionStorage.setItem(approvedLinksKey, JSON.stringify(nextLinks)); } catch { /* Removal still applies to the current editor. */ }
     setLinkDrafts((current) => { const next = { ...current }; delete next[platform]; return next; });
@@ -369,7 +369,7 @@ export function ProfileStudio({ userId }: { userId: string }) {
         throw new Error(data.error);
       }
       trackEvent(data.demo ? 'profile_generation_demo' : 'profile_generation_completed');
-      setProfile({ ...blank, ...data, website: links.Website || '', portfolio: links.Website || '' });
+      setProfile((current) => ({ ...blank, ...data, website: links.Website || '', portfolio: withPortfolioWebsite(current.portfolio, current.website, links.Website || '') }));
       setNotice(data.demo ? 'המידע מוכן, אבל Vertex AI עדיין לא הוגדר ליצירת טיוטה.' : ['הטיוטה מוכנה לבדיקה. השלימו או תקנו כל פרט לפני שמירה.', ...(Array.isArray(data.warnings) ? data.warnings : [])].join(' '));
     } catch (error) {
       // No HTTP answer at all (offline, timeout, blocked request); an answered failure was already counted above.
