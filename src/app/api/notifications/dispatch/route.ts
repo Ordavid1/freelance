@@ -12,7 +12,12 @@ export const POST = route('notifications.dispatch', {}, async () => {
     const result = await dispatchNotifications();
     console.info(JSON.stringify({ event: 'project_mail_dispatch', ...result, headhunters }));
     return Response.json(result, { status: result.failed ? 503 : 200 });
-  } catch {
+  } catch (error) {
+    // The scheduler also exists for the decision-mail outbox, so a digest that is switched off is a normal state, not a failure.
+    if ((error as { message?: unknown } | null)?.message === 'NOTIFICATIONS_NOT_CONFIGURED') {
+      console.info(JSON.stringify({ event: 'project_mail_dispatch', digest: 'off', headhunters }));
+      return Response.json({ digest: 'off' });
+    }
     console.info(JSON.stringify({ event: 'project_mail_dispatch_failed', headhunters }));
     return Response.json({ error: 'DELIVERY_UNAVAILABLE' }, { status: 503 });
   }

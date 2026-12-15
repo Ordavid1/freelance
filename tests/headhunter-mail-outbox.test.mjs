@@ -262,14 +262,23 @@ function loadDispatch({ digest, drain }) {
   return { route, infos };
 }
 
-test('dispatch: drains headhunter mail even when the digest is not configured (it throws)', async () => {
+test('dispatch: drains headhunter mail when the digest is switched off, and answers 200 (off is a normal state)', async () => {
   const calls = [];
-  const { route, infos } = loadDispatch({ digest: async () => { throw new Error('NOT_CONFIGURED'); }, drain: async (limit) => { calls.push(limit); return { due: 2, sent: 2 }; } });
+  const { route, infos } = loadDispatch({ digest: async () => { throw new Error('NOTIFICATIONS_NOT_CONFIGURED'); }, drain: async (limit) => { calls.push(limit); return { due: 2, sent: 2 }; } });
   const response = await route.POST();
   assert.deepEqual(plain(calls), [25]);
-  assert.equal(response.status, 503, 'the digest outcome is unchanged');
-  assert.deepEqual(plain(await response.json()), { error: 'DELIVERY_UNAVAILABLE' });
+  assert.equal(response.status, 200);
+  assert.deepEqual(plain(await response.json()), { digest: 'off' });
   assert.match(infos[0], /"sent":2/);
+});
+
+test('dispatch: a real digest failure still answers 503 after the headhunter drain', async () => {
+  const calls = [];
+  const { route } = loadDispatch({ digest: async () => { throw new Error('firestore down'); }, drain: async () => { calls.push(1); return { due: 0, sent: 0 }; } });
+  const response = await route.POST();
+  assert.equal(calls.length, 1);
+  assert.equal(response.status, 503);
+  assert.deepEqual(plain(await response.json()), { error: 'DELIVERY_UNAVAILABLE' });
 });
 
 test('dispatch: a headhunter failure does not change the digest result; counts are logged', async () => {
