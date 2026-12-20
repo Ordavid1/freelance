@@ -1,7 +1,7 @@
 import 'server-only';
 import { createHash } from 'node:crypto';
 import { Timestamp } from 'firebase-admin/firestore';
-import { generateWithVertex, isVertexConfigured, type VertexDiagnostics } from '@/lib/ai';
+import { generateWithVertex, isVertexConfigured, vertexModelId, type VertexDiagnostics } from '@/lib/ai';
 import { firestore } from '@/lib/db/firestore';
 import { consumeGlobalBudget } from '@/lib/security/rate-limit';
 import { featureEnabled } from '@/lib/security/runtime-switch';
@@ -153,7 +153,7 @@ export async function triageFeedback(feedbackId: string): Promise<TriageOutcome>
   try {
     const raw = await generateWithVertex(
       buildTriagePrompt({ text: String(feedback.text || ''), language: String(feedback.language || 'he'), page: String(feedback.page || '/'), items }),
-      { systemInstruction: SYSTEM_INSTRUCTION, responseJsonSchema: RESPONSE_SCHEMA, maxOutputTokens: 1024, onDiagnostics: (diagnostics: VertexDiagnostics) => { modelVersion = diagnostics.modelVersion; } },
+      { systemInstruction: SYSTEM_INSTRUCTION, responseJsonSchema: RESPONSE_SCHEMA, maxOutputTokens: 4096, onDiagnostics: (diagnostics: VertexDiagnostics) => { modelVersion = diagnostics.modelVersion; } },
     );
     result = parseTriage(raw, offered, String(feedback.text || ''));
   } catch (error) {
@@ -162,7 +162,7 @@ export async function triageFeedback(feedbackId: string): Promise<TriageOutcome>
     console.error(invalid ? 'feedback_triage_invalid' : 'feedback_triage_model_failed');
     return skip(ref, invalid ? 'invalid_output' : 'model_error').then(() => (invalid ? 'invalid' as const : 'error' as const));
   }
-  const model = modelVersion || process.env.VERTEX_MODEL_ID || 'gemini-3.8-flash';
+  const model = modelVersion || vertexModelId();
   return db.runTransaction(async (tx) => {
     const current = await tx.get(ref);
     if (!current.exists || current.data()!.status !== 'new') return 'skipped' as const;

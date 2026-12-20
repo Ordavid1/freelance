@@ -122,7 +122,7 @@ test('generation reads connected accounts from storage: the browser copy is igno
     '@/lib/membership/ai-usage': { reserveAiProfileUse: async () => ({ ok: true, quota: {}, reservation: { month: '2026-12' } }), releaseAiProfileUse: async () => {}, readAiProfileQuota: async () => ({}) },
     '@/lib/security/rate-limit': { enforceActionLimit: async () => null, enforceGlobalBudget: async () => null },
     '@/lib/security/marketplace-policy': { accountWriteDenied: async () => null },
-    '@/lib/ai': { isVertexConfigured: () => true, safePublicUrl: () => true, generateWithVertex: async (text, options) => {
+    '@/lib/ai': { isVertexConfigured: () => true, vertexModelId: () => 'test-model', safePublicUrl: () => true, generateWithVertex: async (text, options) => {
       prompt = text;
       options.onDiagnostics({ urls: [{ url: 'https://example.com/', urlRetrievalStatus: 'x', status: 'URL_RETRIEVAL_STATUS_ERROR' }] });
       return { name: 'A', headline: '', bio: 'Builds tools. Contact https://evil.example/pay', portfolio: [], experience: [], education: [], skills: [], facts: [] };

@@ -67,7 +67,7 @@ test('profile route refuses with 402 and never calls the model once the plan all
       '@/lib/auth/session': { isSameOrigin: () => true, getCurrentUser: async () => ({ uid: 'private-user' }) },
       '@/lib/db/firestore': storedSourcesFirestore('private-user', { github: 'Private professional source excerpt' }), '@/lib/db/storage': {},
       ...planStubs([], { blocked: true, state }),
-      '@/lib/ai': { isVertexConfigured: () => true, safePublicUrl: () => true, generateWithVertex: async () => { modelCalls += 1; return valid; } },
+      '@/lib/ai': { isVertexConfigured: () => true, vertexModelId: () => 'test-model', safePublicUrl: () => true, generateWithVertex: async () => { modelCalls += 1; return valid; } },
     });
     const form = new FormData();
     form.set('socialSources', JSON.stringify([{ provider: 'github', sourceText: 'Private professional source excerpt' }]));
@@ -92,7 +92,7 @@ test('profile route correlates diagnostics without logging source text and rejec
       '@/lib/db/firestore': storedSourcesFirestore('private-user', { github: 'Private professional source excerpt' }), '@/lib/db/storage': {},
       ...planStubs(released),
       __console: { info: value => logs.push(JSON.parse(value)) },
-      '@/lib/ai': { isVertexConfigured: () => true, safePublicUrl: () => true, generateWithVertex: async (_prompt, options) => {
+      '@/lib/ai': { isVertexConfigured: () => true, vertexModelId: () => 'test-model', safePublicUrl: () => true, generateWithVertex: async (_prompt, options) => {
         options.onDiagnostics({ finishReason: 'STOP', totalTokens: 100, urls: [] });
         return urlOnly ? { ...valid, facts: [] } : valid;
       } },
