@@ -10,7 +10,7 @@ export function isVertexConfigured() {
 export type VertexDiagnostics = { responseId?: string; modelVersion?: string; finishReason?: string; inputTokens?: number; outputTokens?: number; thoughtTokens?: number; totalTokens?: number; urls: { url: string; status: string }[] };
 
 export { VertexIncompleteError } from '@/lib/vertex-incomplete';
-import { VertexIncompleteError } from '@/lib/vertex-incomplete';
+import { DEFAULT_MAX_OUTPUT_TOKENS, VertexIncompleteError } from '@/lib/vertex-incomplete';
 
 export async function generateWithVertex(prompt: string, options: { file?: { mimeType: string; data: string }; urls?: string[]; files?: { mimeType: string; data: string }[]; systemInstruction?: string; responseJsonSchema?: unknown; maxOutputTokens?: number; onDiagnostics?: (diagnostics: VertexDiagnostics) => void } = {}) {
   if (!(await featureEnabled('ai'))) throw new Error('AI generation is temporarily disabled.');
@@ -21,10 +21,10 @@ export async function generateWithVertex(prompt: string, options: { file?: { mim
   for (const file of options.files || []) parts.push({ inlineData: file });
   const tools = options.urls?.length ? [{ urlContext: {} }] : undefined;
   const response = await ai.models.generateContent({
-    model: process.env.VERTEX_MODEL_ID || 'gemini-3.8-flash',
+    model: vertexModelId(),
     contents: [{ role: 'user', parts }],
     config: { tools, responseMimeType: 'application/json', systemInstruction: options.systemInstruction,
-      responseJsonSchema: options.responseJsonSchema, maxOutputTokens: options.maxOutputTokens ?? 4096,
+      responseJsonSchema: options.responseJsonSchema, maxOutputTokens: options.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS,
       httpOptions: { timeout: 45_000, retryOptions: { attempts: 1 } } },
   });
   const candidate = response.candidates?.[0];
@@ -50,3 +50,7 @@ export function safePublicUrl(value: string) {
     return true;
   } catch { return false; }
 }
+
+/** The one place the default model lives; VERTEX_MODEL_ID overrides it. */
+export const DEFAULT_VERTEX_MODEL_ID = 'gemini-helium';
+export function vertexModelId(): string { return process.env.VERTEX_MODEL_ID?.trim() || DEFAULT_VERTEX_MODEL_ID; }

@@ -3,7 +3,7 @@
 // set explicitly in the environment: a script must never fall back to a default model or an ambient project.
 import { GoogleGenAI } from '@google/genai';
 import type { ClassifyGenerate } from '../../src/lib/external/classify.ts';
-import { VertexIncompleteError } from '../../src/lib/vertex-incomplete.ts';
+import { DEFAULT_MAX_OUTPUT_TOKENS, VertexIncompleteError } from '../../src/lib/vertex-incomplete.ts';
 
 export function vertexSettings(): { model: string; project: string; location: string } {
   const model = process.env.VERTEX_MODEL_ID?.trim();
@@ -25,7 +25,7 @@ export function makeScriptGenerate(): { generate: ClassifyGenerate; model: strin
       contents: [{ role: 'user', parts: [{ text: prompt }] }],
       config: {
         responseMimeType: 'application/json', systemInstruction: options.systemInstruction,
-        responseJsonSchema: options.responseJsonSchema, maxOutputTokens: options.maxOutputTokens ?? 4096,
+        responseJsonSchema: options.responseJsonSchema, maxOutputTokens: options.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS,
         httpOptions: { timeout: 45_000, retryOptions: { attempts: 1 } },
       },
     });

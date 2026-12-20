@@ -18,7 +18,7 @@ let db; let configured = true;
 const firestore = () => db;
 await mock.module('../src/lib/db/firestore.ts', { namedExports: { firestore } });
 const generate = mock.fn(async () => reply());
-await mock.module('../src/lib/ai.ts', { namedExports: { generateWithVertex: generate, isVertexConfigured: () => configured } });
+await mock.module('../src/lib/ai.ts', { namedExports: { generateWithVertex: generate, isVertexConfigured: () => configured, vertexModelId: () => 'test-model' } });
 const service = await import('../src/lib/feedback/service.ts');
 const triage = await import('../src/lib/feedback/triage.ts');
 const shared = await import('../src/lib/feedback/shared.ts');
