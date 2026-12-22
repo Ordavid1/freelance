@@ -62,7 +62,7 @@ const externalSummary = z.object({
 const input = {
   query: z.string().max(200).optional().describe('Words to find in the title, employer, location and excerpt. Listings are mostly in Hebrew.'),
   limit: z.number().int().min(1).max(20).default(10).describe('Listings per page.'),
-  offset: z.number().int().min(0).max(100).default(0).describe('Listings to skip, for the next page: use next_offset from the previous result.'),
+  offset: z.number().int().min(0).max(119).default(0).describe('Listings to skip, for the next page: use next_offset from the previous result.'),
 };
 const output = {
   total: z.number().int(),
