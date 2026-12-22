@@ -22,12 +22,14 @@ const ATTRIBUTION_HOSTS: readonly string[] = ['drushimavodot.co.il', FEED_HOST];
 export const LICENCE: SourceLicence = {
   basis: 'syndication-feed',
   evidenceUrl: 'https://www.drushimavodot.co.il/api/jobs/openapi.json',
+  // Rechecked 2026-12-22 for the MCP surface: the feed's two terms are a link to each job's url and the attribution
+  // shown with it; nothing limits the medium, and the site runs its own public MCP server and an llms.txt for AI agents.
   checkedOn: '2026-12-08',
   // The live attribution is stored from each response; this is the feed's own name for the source.
   attribution: { text: 'דרושים - עבודות', linkTo: 'source-listing', logo: false },
   storage: { maxAgeHours: null, mayCacheText: true },
   display: { scope: 'signed-in' },
-  surfaces: { feed: true, mcp: false },
+  surfaces: { feed: true, mcp: true },
   forbids: [],
   minIntervalMinutes: 60,
   fetch: { discovery: 'documented-endpoint', maxPagesPerDay: 17 * 24, minSecondsBetweenRequests: 2 },

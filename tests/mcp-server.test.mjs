@@ -36,7 +36,7 @@ test('initialize negotiates the protocol version and answers with the server inf
   assert.equal(init.response.headers.get('mcp-session-id'), null, 'stateless: no session');
   const info = init.json.result;
   assert.equal(info.protocolVersion, '2025-11-25');
-  assert.deepEqual({ ...info.serverInfo, icons: undefined }, { name: 'freelance-place', title: 'Freelance Place', version: '1.0.0', websiteUrl: `${SITE}/`, icons: undefined });
+  assert.deepEqual({ ...info.serverInfo, icons: undefined }, { name: 'freelance-place', title: 'Freelance Place', version: '1.1.0', websiteUrl: `${SITE}/`, icons: undefined });
   assert.deepEqual(info.serverInfo.icons, [{ src: `${SITE}/icon.svg`, mimeType: 'image/svg+xml', sizes: ['any'] }]);
   assert.deepEqual(Object.keys(info.capabilities).sort(), ['prompts', 'resources', 'tools']);
 
@@ -56,9 +56,9 @@ test('an older or unknown protocol version is negotiated down, never refused', a
   assert.equal((await result(mcp, 'initialize', { protocolVersion: '2099-01-01', capabilities: {}, clientInfo: { name: 'new', version: '1' } })).protocolVersion, '2025-11-25');
 });
 
-test('tools/list: the eight read-only tools with titles, English descriptions, annotations and input and output schemas', async () => {
+test('tools/list: the nine read-only tools with titles, English descriptions, annotations and input and output schemas', async () => {
   const { tools } = await result(withRealData(), 'tools/list');
-  assert.deepEqual(tools.map(tool => tool.name), ['search_projects', 'get_project', 'list_categories', 'list_skills', 'list_guides', 'get_guide', 'get_platform_facts', 'list_agencies']);
+  assert.deepEqual(tools.map(tool => tool.name), ['search_projects', 'get_project', 'list_categories', 'list_skills', 'list_guides', 'get_guide', 'get_platform_facts', 'list_agencies', 'search_external_projects']);
   for (const tool of tools) {
     assert.deepEqual(tool.annotations, { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }, tool.name);
     assert.ok(tool.title && tool.description.length > 40, tool.name);
@@ -568,4 +568,41 @@ test('every request opens its own server and closes it: no state is shared betwe
   }
   assert.deepEqual([...sessions], [null]);
   assert.equal(MCP_URL, `${SITE}/mcp`);
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// search_external_projects
+// ---------------------------------------------------------------------------------------------------------------------
+
+const EXT_SOURCE = { id: 'drushimavodot', name: 'דרושים - עבודות', url: 'https://www.drushimavodot.co.il' };
+const ext = (id, extra = {}) => ({
+  origin: 'external', slug: `ext:drushimavodot:${id}`, sourceId: 'drushimavodot', sourceName: 'דרושים - עבודות',
+  sourceUrl: `https://www.drushimavodot.co.il/jobs/${id}?utm_source=freelance-place`, title: `כותב/ת תוכן ${id}`, organisation: 'סטודיו‮ גל',
+  location: 'תל אביב', market: 'israel', workMode: 'remote', applyMode: 'external-link', employmentKind: 'freelance', category: 'writing-marketing',
+  skills: [], pay: { min: 4000, max: 6000, currency: 'ILS', period: 'month' }, excerpt: 'דרוש/ה כותב/ת​ לבלוג', postedAt: hoursAgo(5), fetchedAt: hoursAgo(1), expiresAt: Date.now() + 86_400_000,
+  internalNote: 'never-out', ...extra,
+});
+
+test('search_external_projects: outside listings link to the source page and name the source, sanitised, paged, with no extra fields', async () => {
+  const mcp = withRealData({ external: { enabled: true, items: [ext('1'), ext('2', { title: 'מעצב/ת לוגו', pay: undefined }), ext('3')], sources: [EXT_SOURCE] } });
+  const { data } = await callTool(mcp, 'search_external_projects', { limit: 2 });
+  assert.equal(data.total, 3);
+  assert.equal(data.next_offset, 2);
+  assert.deepEqual(data.sources, [{ name: 'דרושים - עבודות', url: 'https://www.drushimavodot.co.il' }]);
+  const first = data.projects[0];
+  assert.equal(first.url, 'https://www.drushimavodot.co.il/jobs/1?utm_source=freelance-place');
+  assert.deepEqual(first.source, { name: 'דרושים - עבודות', id: 'drushimavodot' });
+  assert.equal(first.organisation, 'סטודיו גל', 'direction controls removed');
+  assert.equal(first.excerpt, 'דרוש/ה כותב/ת לבלוג', 'zero-width characters removed');
+  assert.equal(first.pay, '₪4,000–₪6,000 a month, as published');
+  assert.equal(data.projects[1].pay, null);
+  assert.doesNotMatch(JSON.stringify(data), /never-out|internalNote|fetchedAt|applyMode/);
+  assert.match(data.how_to_apply, /source page/);
+  const { data: searched } = await callTool(mcp, 'search_external_projects', { query: 'לוגו' });
+  assert.deepEqual(searched.projects.map(item => item.slug), ['ext:drushimavodot:2']);
+});
+
+test('search_external_projects: nothing while the section is off', async () => {
+  const { data } = await callTool(withRealData(), 'search_external_projects');
+  assert.deepEqual({ total: data.total, projects: data.projects, sources: data.sources }, { total: 0, projects: [], sources: [] });
 });
