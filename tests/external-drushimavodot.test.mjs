@@ -62,7 +62,7 @@ test('licence profile and adapter shape', () => {
   assert.equal(l.basis, 'syndication-feed');
   assert.equal(l.evidenceUrl, 'https://www.drushimavodot.co.il/api/jobs/openapi.json');
   assert.equal(l.checkedOn, '2026-12-08');
-  assert.deepEqual(l.surfaces, { feed: true, mcp: false });
+  assert.deepEqual(l.surfaces, { feed: true, mcp: true });
   assert.deepEqual(l.storage, { maxAgeHours: null, mayCacheText: true });
   assert.equal(l.display.scope, 'signed-in');
   assert.equal(l.minIntervalMinutes, 60);

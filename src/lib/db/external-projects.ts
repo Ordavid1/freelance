@@ -19,6 +19,9 @@ export type ExternalProjectsResult = {
   sources: { id: string; name: string; url: string }[];
 };
 
+/** Ids of the sources whose licence lets their listings go out through the MCP server (`surfaces.mcp`). */
+export const MCP_SOURCE_IDS: ReadonlySet<string> = new Set(ADAPTERS.filter((adapter) => adapter.licence.surfaces.mcp === true).map((adapter) => adapter.id));
+
 async function readExternalProjects(): Promise<ExternalProjectsResult> {
   const db = firestore();
   const now = Date.now();
@@ -57,4 +60,18 @@ const cachedExternalProjects = unstable_cache(readExternalProjects, ['external-p
 export async function listExternalProjects(): Promise<ExternalProjectsResult> {
   if (!(await featureEnabled('externalListings'))) return { enabled: false, items: [], sources: [] };
   return cachedExternalProjects();
+}
+
+/**
+ * The same listings for the MCP server: what the signed-in site shows, minus every source whose licence does not allow the
+ * MCP surface. Empty while the `externalListings` switch is off, exactly like the site section.
+ */
+export async function listExternalProjectsForMcp(): Promise<ExternalProjectsResult> {
+  const result = await listExternalProjects();
+  if (!result.enabled) return result;
+  return {
+    enabled: true,
+    items: result.items.filter((item) => MCP_SOURCE_IDS.has(item.sourceId)),
+    sources: result.sources.filter((source) => MCP_SOURCE_IDS.has(source.id)),
+  };
 }
