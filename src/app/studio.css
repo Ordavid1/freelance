@@ -87,3 +87,5 @@
 .studio-share-note{position:absolute;top:34px;left:0;white-space:nowrap;padding:6px 10px;border-radius:8px;background:#151719;color:#fff;font-size:12px;box-shadow:0 4px 14px #0002}
 .studio-share-note input{display:block;margin-top:6px;width:240px;font-size:12px;padding:4px 6px;border-radius:6px;border:0}
 .project-summary.has-share .project-category{padding-left:78px}
+/* Collapsed feed cards share one height: the brief is clipped to a fixed preview with a fade; the expanded card shows it whole. */
+.studio-project:not(.expanded) .expand-project .structured-brief{max-height:13.5em;overflow:hidden;-webkit-mask-image:linear-gradient(to bottom,#000 70%,transparent);mask-image:linear-gradient(to bottom,#000 70%,transparent)}
