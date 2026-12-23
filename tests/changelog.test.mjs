@@ -118,7 +118,7 @@ test('the trigger and panel keep their accessibility contract', () => {
   for (const part of ['<dialog', 'dir="rtl"', 'aria-labelledby="changelog-title"', 'showModal()', 'dateTime={entry.date}', 'dir="auto"', "key === 'Escape'", 'lang="en" dir="ltr"']) assert.ok(panel.includes(part), `panel has ${part}`);
   assert.match(read('../src/components/changelog.module.css'), /prefers-reduced-motion: reduce/);
   const home = read('../src/components/workspace-home.tsx');
-  assert.match(home, /<Link href="\/terms">תנאי שימוש<\/Link><ChangelogButton\/>(?:\{mcpEntry&&<McpEntryLink\/>\})?<\/div>/, 'the button sits right after the legal links');
+  assert.match(home, /<Link href="\/terms">תנאי שימוש<\/Link><ChangelogButton\/>(?:\{mcpEntry&&<McpEntryLink\/>\})?<InstagramLink\/><\/div>/, 'the button sits right after the legal links');
 });
 
 test('the panel hides the link of an entry whose page is not served, but keeps the entry', () => {
@@ -225,12 +225,13 @@ test('the feature toast component keeps its contract', () => {
 test('an entry that requires a runtime switch is hidden while the switch is off, and never counted as unseen', () => {
   const gated = entries.find((entry) => entry.id === 'email-password-sign-in');
   assert.equal(gated.requiresFeature, 'passwordSignIn');
-  assert.ok(!entries.slice(1).some((entry) => entry.requiresFeature), 'only the password sign-in entry is gated');
+  assert.deepEqual(JSON.parse(JSON.stringify(entries.flatMap((entry) => entry.requiresFeature ? [[entry.id, entry.requiresFeature]] : []))), [['instagram-autopost', 'instagramAutopost'], ['email-password-sign-in', 'passwordSignIn']]);
   const visible = changelog.visibleEntries([gated.id]);
   assert.ok(!visible.includes(gated));
   assert.equal(visible.length, entries.length - 1);
   assert.equal(changelog.visibleEntries([]), entries);
-  // With the entry hidden the newest visible entry is the previous one, so someone who saw it has no dot.
-  assert.equal(changelog.hasUnseenEntries(visible[0].id, visible), false);
-  assert.equal(changelog.hasUnseenEntries(visible[0].id, changelog.visibleEntries([])), true);
+  // With the newest entry hidden the newest visible entry is the previous one, so someone who saw it has no dot.
+  const withoutNewest = changelog.visibleEntries([entries[0].id]);
+  assert.equal(changelog.hasUnseenEntries(withoutNewest[0].id, withoutNewest), false);
+  assert.equal(changelog.hasUnseenEntries(withoutNewest[0].id, changelog.visibleEntries([])), true);
 });

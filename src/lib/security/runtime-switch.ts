@@ -1,6 +1,7 @@
 import 'server-only';
 import { FieldValue } from 'firebase-admin/firestore';
 import { firestore } from '@/lib/db/firestore';
+import { instagramCredentials } from '@/lib/instagram/config';
 
 // Runtime kill switches. A feature is enabled only when BOTH the deployment variable and the Firestore
 // document `runtimeSwitches/<feature>` allow it, so it can be stopped without a deploy: by hand in the
@@ -12,7 +13,7 @@ import { firestore } from '@/lib/db/firestore';
 //
 // Re-enabling is deliberately manual (docs/security-operations.md): nothing in the app turns a switch back on.
 
-export type RuntimeFeature = 'ai' | 'mcp' | 'feedback' | 'feedbackVotes' | 'externalListings' | 'passwordSignIn';
+export type RuntimeFeature = 'ai' | 'mcp' | 'feedback' | 'feedbackVotes' | 'externalListings' | 'passwordSignIn' | 'instagramAutopost';
 
 // Whether the budget guard switches the feature off when spend crosses the cut-off. Exhaustive on purpose: a new
 // feature is a compile error here until someone decides whether the budget stops it.
@@ -23,6 +24,7 @@ const STOPPED_BY_BUDGET: Record<RuntimeFeature, boolean> = {
   feedbackVotes: false, // no cost: a vote is one small write by a signed-in, rate-limited account
   passwordSignIn: false, // an auth method, not a cost feature; its mail volume is bounded by the per-client-address and per-mailbox limits of its routes
   externalListings: false, // its only cost is the model call, which already stops with 'ai' (featureEnabled('ai') before every classification)
+  instagramAutopost: false, // no cost: Instagram's publishing API is free
 };
 
 /** The features the budget guard switches off, in the order it does so. Derived from STOPPED_BY_BUDGET. */
@@ -44,6 +46,8 @@ function envEnabled(feature: RuntimeFeature): boolean {
     case 'feedbackVotes':
     case 'externalListings':
     case 'passwordSignIn': return true;
+    // Live only when switched on with both credentials (src/lib/instagram/config.ts) and a scheduler allowed to publish.
+    case 'instagramAutopost': return instagramCredentials() !== null && Boolean(process.env.INSTAGRAM_SCHEDULER_EMAIL);
   }
 }
 

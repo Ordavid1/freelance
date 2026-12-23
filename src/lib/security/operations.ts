@@ -164,6 +164,10 @@ export const operations = {
   'maintenance.integrations': scheduler('MAINTENANCE_SCHEDULER_EMAIL', '/api/maintenance/integrations', { notConfigured: { error: 'MAINTENANCE_NOT_CONFIGURED' } }),
   'maintenance.budget': scheduler('BUDGET_ALERT_PUSH_EMAIL', '/api/maintenance/budget'),
 
+  // Instagram auto-post of new projects (src/lib/instagram, docs/instagram-autopost.md). Both are dark until configured.
+  'instagram.publish': scheduler('INSTAGRAM_SCHEDULER_EMAIL', '/api/maintenance/instagram', { notConfigured: { error: 'INSTAGRAM_NOT_CONFIGURED' } }),
+  'instagram.image': { auth: { kind: 'public', reason: 'The post image Instagram downloads: shows only fields of an open public project of a real member, and answers 404 while the feature is off.' }, burstLimit: 'instagram.image' },
+
   'support.read': { auth: { kind: 'optionalUser' }, account: 'any', errors: SUPPORT },
   'support.message': { auth: { kind: 'optionalUser' }, account: 'any', limit: 'support.message', anonymousLimit: 'support.message', humanCheck: 'support_message', errors: SUPPORT },
   // Feature suggestions (docs/feedback-intake.md). Guests may suggest, with tighter per-address limits; suspended and restricted accounts may not.

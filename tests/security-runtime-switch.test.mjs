@@ -142,3 +142,10 @@ test("'passwordSignIn' is opt-in with no variable: missing, unreadable or anythi
   assert.equal(await setup({ seed: { runtimeSwitches: { passwordSignIn: { enabled: true } } } }).mod.featureEnabled('passwordSignIn'), true);
   assert.deepEqual([...setup().mod.BUDGET_STOPPED_FEATURES], ['ai', 'mcp']);
 });
+
+test("'instagramAutopost' is on only with the switch, both credentials and the scheduler; its document can stop it", async () => {
+  const on = { INSTAGRAM_AUTOPOST_ENABLED: 'true', INSTAGRAM_IG_USER_ID: '17840000000000000', INSTAGRAM_ACCESS_TOKEN: 'token', INSTAGRAM_SCHEDULER_EMAIL: 'scheduler@example.com' };
+  assert.equal(await setup({ env: on }).mod.featureEnabled('instagramAutopost'), true);
+  for (const missing of Object.keys(on)) assert.equal(await setup({ env: { ...on, [missing]: '' } }).mod.featureEnabled('instagramAutopost'), false, missing);
+  assert.equal(await setup({ env: on, seed: { runtimeSwitches: { instagramAutopost: { enabled: false } } } }).mod.featureEnabled('instagramAutopost'), false);
+});

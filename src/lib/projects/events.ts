@@ -12,6 +12,8 @@ import 'server-only';
 import { revalidateTag } from 'next/cache';
 import { after } from 'next/server';
 import { minisitePingUrls } from '@/lib/headhunters/pings';
+import { instagramCredentials } from '@/lib/instagram/config';
+import { errorMessage, logFailure } from '@/lib/observability/failure-log';
 import { categoryForProject } from '@/lib/seo/categories';
 import { submitIndexNow } from '@/lib/seo/indexnow';
 import { isDiscoverableProject } from '@/lib/seo/publication';
@@ -79,7 +81,23 @@ function announce(slug: string, record: ProjectEventRecord, options: ProjectEven
   }
 }
 
-export const onProjectPublished = (slug: string, record: ProjectEventRecord = {}, options: ProjectEventOptions = {}) => announce(slug, record, options);
+// Queues the Instagram post of a newly published project (src/lib/instagram), after the response. Dark unless switched
+// on with credentials; the queue module is only loaded then. Publication itself happens later, from the scheduler route.
+function queueInstagram(slug: string, record: ProjectEventRecord) {
+  try {
+    if (!instagramCredentials() || !isSlug(slug) || !isDiscoverableProject(record)) return;
+    afterResponse(() => import('@/lib/instagram/queue')
+      .then(({ enqueueInstagramPost }) => enqueueInstagramPost(slug))
+      .catch((error) => logFailure('instagram_enqueue_failed', { slug, message: errorMessage(error) })));
+  } catch (error) {
+    warn('Instagram queueing failed', error);
+  }
+}
+
+export const onProjectPublished = (slug: string, record: ProjectEventRecord = {}, options: ProjectEventOptions = {}) => {
+  announce(slug, record, options);
+  queueInstagram(slug, record);
+};
 export const onProjectChanged = (slug: string, record: ProjectEventRecord = {}, options: ProjectEventOptions = {}) => announce(slug, record, options);
 export const onProjectClosed = (slug: string, record: ProjectEventRecord = {}, options: ProjectEventOptions = {}) => announce(slug, record, options);
 export const onProjectDeleted = (slug: string, record: ProjectEventRecord = {}, options: ProjectEventOptions = {}) => announce(slug, record, options);
