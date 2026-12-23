@@ -295,6 +295,12 @@
 .workspace-changelog-row { display: none; margin-top: 18px; font-size: 13px; }
 @media (max-width: 760px) { .workspace-changelog-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; } }
 @media (min-width: 761px) and (max-height: 760px) { .workspace-changelog-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; } }
+/* Phones: the row sits at the bottom of the "המרחב האישי" dropdown, not under the feed above the site footer. */
+.workspace-changelog-row.workspace-changelog-row--panel { display: none; }
+@media (max-width: 760px) {
+  .studio-feed .workspace-changelog-row { display: none; }
+  .workspace-changelog-row.workspace-changelog-row--panel { display: flex; margin-top: 20px; padding-top: 16px; border-top: 1px solid #e7e7f1; }
+}
 @media (min-width: 761px) {
   html:has(.studio), body:has(.studio) { height: 100%; overflow: hidden; }
   body:has(.studio) > .site-footer { display: none; }
