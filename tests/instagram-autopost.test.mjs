@@ -169,6 +169,7 @@ test('both routes are dark: 503 from the sweep, 404 for the images', async () =>
     '@/lib/instagram/render': { isImageFormat: () => true, renderInstagramImage: async () => assert.fail('must not render') },
     '@/lib/db/firestore': { firestore: () => assert.fail('must not read') },
     '@/lib/db/projects': { toPublicProject: () => ({}) },
+    '@/lib/security/runtime-switch': { featureEnabled: async () => false },
   };
   const env = { NEXT_PUBLIC_SITE_URL: SITE };
   const sweep = await loadModule('src/app/api/maintenance/instagram/route.ts', { env, stubs }).POST({});
@@ -176,6 +177,9 @@ test('both routes are dark: 503 from the sweep, 404 for the images', async () =>
   assert.deepEqual(await sweep.json(), { error: 'INSTAGRAM_NOT_CONFIGURED' });
   const image = await loadModule('src/app/social/instagram/[slug]/[format]/route.ts', { env, stubs }).GET({ request: new Request(`${SITE}/social/instagram/p1/post`) });
   assert.equal(image.status, 404);
+  // Configured, but stopped through runtimeSwitches/instagramAutopost: nothing is published.
+  const stopped = await loadModule('src/app/api/maintenance/instagram/route.ts', { env: ON, stubs }).POST({});
+  assert.equal(stopped.status, 503);
 });
 
 test('the image route answers 404 for a project that may not be posted', async () => {

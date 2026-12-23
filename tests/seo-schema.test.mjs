@@ -87,10 +87,12 @@ test('organization carries the entity fields and sameAs only when profiles exist
   assert.equal(org.areaServed.name, 'IL');
   assert.ok(org.description.length > 40);
   assert.equal(org.url, ORIGIN);
-  assert.equal('sameAs' in org, false, 'no sameAs while profiles.ts is empty');
+  assert.deepEqual(org.sameAs, ['https://www.instagram.com/freelance_place_com/']);
 
   const profiles = loadModule('src/lib/seo/profiles.ts', { env });
-  assert.equal(profiles.sameAs.length, 0);
+  assert.deepEqual(plain(profiles.sameAs), [profiles.INSTAGRAM_PROFILE_URL]);
+  const without = loadModule('src/lib/seo/schema.ts', { env, stubs: { './profiles': { sameAs: [] } } });
+  assert.equal('sameAs' in without.organizationNode(), false);
   const withProfiles = loadModule('src/lib/seo/schema.ts', { env, stubs: { './profiles': { sameAs: ['https://www.linkedin.com/company/example'] } } });
   assert.deepEqual(plain(withProfiles.organizationNode().sameAs), ['https://www.linkedin.com/company/example']);
 });

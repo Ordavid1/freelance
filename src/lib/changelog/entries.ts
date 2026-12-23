@@ -60,6 +60,14 @@ export const CHANGELOG_KIND_LABELS: Record<ChangelogKind, string> = { new: 'חד
 
 export const CHANGELOG_ENTRIES: readonly ChangelogEntry[] = [
   {
+    id: 'instagram-autopost',
+    date: '2026-12-23',
+    kind: 'new',
+    title: { he: 'פרויקטים חדשים גם באינסטגרם' },
+    body: { he: 'מעכשיו פרויקטים חדשים שמתפרסמים באתר משותפים אוטומטית גם בחשבון האינסטגרם של Freelance Place, עם קישור בחזרה לפרויקט. בואו לעקוב אחרינו: כפתור האינסטגרם מחכה לצד "מה חדש".' },
+    requiresFeature: 'instagramAutopost',
+  },
+  {
     id: 'email-password-sign-in',
     date: '2026-12-14',
     kind: 'new',

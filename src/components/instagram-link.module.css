@@ -1,0 +1,6 @@
+/* Two classes on purpose: `.workspace-legal-links a` underlines every link in the side-panel footer (specificity 0,1,1).
+   Same outline pill as the MCP link; `align-self: stretch` keeps it as tall as its text neighbours. */
+.link.pill { display: inline-flex; align-self: stretch; align-items: center; justify-content: center; min-width: 34px; margin: 0; padding: 0 8px; border: 1px solid #151719; border-radius: 999px; background: transparent; color: #151719; line-height: 1.6; text-decoration: none; }
+.link.pill svg { width: 15px; height: 15px; }
+.link.pill:hover { background: #151719; color: #ceef00; }
+.link.pill:focus-visible { outline: 2px solid #718500; outline-offset: 3px; }

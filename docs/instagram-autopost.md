@@ -22,7 +22,9 @@ Only projects published while the feature is switched on are queued.
 3. A Cloud Scheduler job, for example every 5 minutes: `POST https://<site>/api/maintenance/instagram` with an OIDC
    token of the `INSTAGRAM_SCHEDULER_EMAIL` service account, audience equal to that URL, attempt deadline 180 s.
 
-Turning off: unset `INSTAGRAM_AUTOPOST_ENABLED`.
+Turning off: unset `INSTAGRAM_AUTOPOST_ENABLED`, or, with no deploy, set the Firestore document
+`runtimeSwitches/instagramAutopost` to `enabled: false` (publishing stops within 30 seconds and the changelog entry is
+hidden; a missing document leaves it to the variables).
 
 ## Operating notes
 
