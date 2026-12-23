@@ -24,6 +24,8 @@ export const burstLimits = {
   'feedback.ideas': [{ windowMs: MINUTE, max: 30 }, { windowMs: 10 * MINUTE, max: 120 }],
   // The external opportunities list: one cached read per workspace load.
   'external.list': [{ windowMs: MINUTE, max: 30 }, { windowMs: 10 * MINUTE, max: 120 }],
+  // Instagram post images: each render costs CPU, and Instagram fetches two per project.
+  'instagram.image': [{ windowMs: MINUTE, max: 20 }, { windowMs: 10 * MINUTE, max: 60 }],
 } as const;
 export type BurstAction = keyof typeof burstLimits;
 
