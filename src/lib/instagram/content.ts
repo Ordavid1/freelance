@@ -1,10 +1,12 @@
 // The text of an Instagram post: eligibility, Hebrew caption and first comment. Pure module (no server-only code).
 import { categoryForProject } from '../seo/categories.ts';
-import { isDiscoverableProject } from '../seo/publication.ts';
+import { isDiscoverableProject, isListableProject, isSyntheticProject } from '../seo/publication.ts';
 import { projectShareUrl } from '../projects/share-link.ts';
 import { EMPLOYMENT_LABELS, requiresQuote, type EmploymentType } from '../projects/employment.ts';
 
 export const CAPTION_LIMIT = 2200;
+/** One document per project, `instagramPosts/<slug>`: see queue.ts. */
+export const INSTAGRAM_COLLECTION = 'instagramPosts';
 
 /** The document ids the public project reader accepts. */
 export const isProjectSlug = (slug: unknown): slug is string => typeof slug === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(slug);
@@ -15,10 +17,22 @@ export const isProjectSlug = (slug: unknown): slug is string => typeof slug === 
  */
 export const isInstagramEligible = (record: unknown) => !!record && isDiscoverableProject(record as Parameters<typeof isDiscoverableProject>[0]);
 
+/**
+ * The one-time backfill of past projects (backfill.ts): open or closed public projects of real members. Never showcase
+ * records, never archived or deleted ones, never external listings. Only a queue entry marked `backfill` uses this.
+ */
+export function isBackfillEligible(record: unknown): boolean {
+  if (!record) return false;
+  const fields = record as Parameters<typeof isListableProject>[0] & { origin?: unknown; sourceId?: unknown };
+  return isListableProject(fields) && !isSyntheticProject(fields) && fields.origin !== 'external' && !fields.sourceId;
+}
+
 /** The public project fields a post shows (a subset of the feed card's `Project`). */
 export type InstagramProject = {
   slug: string; title: string; category: string; description: string; budget: string; deadline: string;
   employmentType: EmploymentType; skills: readonly string[];
+  /** A backfilled project that is closed: the post must not call it new or ask for proposals. */
+  closed?: boolean;
 };
 
 /**
@@ -51,10 +65,19 @@ export function hashtagsFor(project: Pick<InstagramProject, 'category' | 'skills
 
 export const applyLabel = (type: EmploymentType) => (requiresQuote(type) ? 'הגישו הצעה' : 'הגישו מועמדות');
 
+/** The wording that differs between a post about an open project and one about a closed (backfilled) project. */
+export function postCopy({ closed, employmentType }: Pick<InstagramProject, 'closed' | 'employmentType'>) {
+  if (closed) return { headline: 'פרויקט שפורסם ב־Freelance Place', badge: 'פרויקט מהקהילה', link: 'לפרטי הפרויקט', button: 'לצפייה בפרויקט', details: 'פרטים נוספים' };
+  return {
+    headline: 'פרויקט חדש ב־Freelance Place', badge: 'פרויקט חדש', link: applyLabel(employmentType), button: applyLabel(employmentType),
+    details: employmentType === 'employee' ? 'פרטים והגשת מועמדות' : 'פרטים והגשת הצעה',
+  };
+}
+
 export function buildCaption(project: InstagramProject): string {
   const link = projectShareUrl(project.slug);
   const caption = [
-    `✦ פרויקט חדש ב־Freelance Place (${EMPLOYMENT_LABELS[project.employmentType]})`,
+    `✦ ${postCopy(project).headline} (${EMPLOYMENT_LABELS[project.employmentType]})`,
     '',
     sanitizeText(project.title, 200),
     '',
@@ -62,7 +85,7 @@ export function buildCaption(project: InstagramProject): string {
     `תקציב: ${sanitizeText(project.budget, 100)}`,
     `לוח זמנים: ${sanitizeText(project.deadline, 100)}`,
     '',
-    `${applyLabel(project.employmentType)} כאן:`,
+    `${postCopy(project).link} כאן:`,
     link,
     '',
     hashtagsFor(project).join(' '),
@@ -71,4 +94,4 @@ export function buildCaption(project: InstagramProject): string {
   return Array.from(caption).slice(0, CAPTION_LIMIT).join('');
 }
 
-export const buildFirstComment = (project: InstagramProject) => `${applyLabel(project.employmentType)}: ${projectShareUrl(project.slug)}`;
+export const buildFirstComment = (project: InstagramProject) => `${postCopy(project).link}: ${projectShareUrl(project.slug)}`;

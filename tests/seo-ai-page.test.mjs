@@ -252,8 +252,8 @@ test('McpEntryLink CSS: the resting rule has two or more classes and no underlin
 test('WorkspaceHome: the link follows each changelog button, and only when mcpEntry is true', () => {
   const source = readFileSync(`${projectRoot}/src/components/workspace-home.tsx`, 'utf8');
   assert.match(source, /mcpEntry = false/, 'off by default');
-  assert.equal(source.match(/<ChangelogButton\/>/g).length, 2);
-  assert.equal(source.match(/<ChangelogButton\/>\{mcpEntry&&<McpEntryLink\/>\}/g).length, 2, 'both places');
+  assert.equal(source.match(/<ChangelogButton\/>/g).length, 3, "side-panel footer, phone panel row, feed row");
+  assert.equal(source.match(/<ChangelogButton\/>\{mcpEntry&&<McpEntryLink\/>\}/g).length, 3, "every place");
 });
 
 // ---- /mcp is an API ----

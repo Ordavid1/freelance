@@ -1,9 +1,10 @@
 import 'server-only';
 import { firestore } from '@/lib/db/firestore';
+import { INSTAGRAM_COLLECTION } from './content';
 
 // One document per project, `instagramPosts/<slug>`: the queue entry and the record of what was posted. It is created
 // once (`create`), so a project can never be queued, and so never posted, twice. `nextAt` exists only while work is due.
-export const INSTAGRAM_COLLECTION = 'instagramPosts';
+export { INSTAGRAM_COLLECTION };
 export const PUBLISH_DELAY_MS = 10 * 60_000;
 
 export async function enqueueInstagramPost(slug: string, now = Date.now()): Promise<boolean> {

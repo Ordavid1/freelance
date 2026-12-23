@@ -2,7 +2,7 @@
 // right-to-left layout, so rows list their left-most item first and Hebrew goes through `visualLine`.
 import { EMPLOYMENT_LABELS } from '../projects/employment.ts';
 import { projectShareUrl } from '../projects/share-link.ts';
-import { applyLabel, sanitizeText, type InstagramProject } from './content.ts';
+import { postCopy, sanitizeText, type InstagramProject } from './content.ts';
 import { drawable, visualLine, wrapText, type Measure } from './text.ts';
 
 export const IMAGE_SIZES = { post: { width: 1080, height: 1350 }, story: { width: 1080, height: 1920 } } as const;
@@ -53,6 +53,7 @@ export function InstagramCard({ project, format, measure }: { project: Instagram
   }
   const url = new URL(projectShareUrl(project.slug));
   const duration = sanitizeText(project.deadline, 100);
+  const copy = postCopy(project);
   return (
     <div style={{ width: '100%', height: '100%', display: 'flex', position: 'relative', background: CREAM, color: INK, fontFamily: 'Heebo' }}>
       <div style={{ display: 'flex', position: 'absolute', left: -260, top: -260, width: 700, height: 700, borderRadius: 350, background: LIME }} />
@@ -60,7 +61,7 @@ export function InstagramCard({ project, format, measure }: { project: Instagram
 
       <div style={{ display: 'flex', position: 'absolute', left: 72, right: 72, top: layout.header, height: 74, alignItems: 'center', justifyContent: 'space-between' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 18 }}><Logo /><div style={{ ...line, fontSize: 40, fontWeight: 800, letterSpacing: -1 }}>Freelance Place</div></div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, background: INK, color: LIME, borderRadius: 999, padding: '10px 30px', fontSize: 36, fontWeight: 800 }}><Spark /><div style={line}>{visualLine('פרויקט חדש')}</div></div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, background: INK, color: LIME, borderRadius: 999, padding: '10px 30px', fontSize: 36, fontWeight: 800 }}><Spark /><div style={line}>{visualLine(copy.badge)}</div></div>
       </div>
 
       <div style={{ display: 'flex', position: 'absolute', left: (size.width - layout.cardWidth) / 2, top: layout.cardTop, width: layout.cardWidth, height: layout.cardHeight, alignItems: 'center' }}>
@@ -68,9 +69,8 @@ export function InstagramCard({ project, format, measure }: { project: Instagram
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 30 }}><Heart /><LinkIcon /></div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 18 }}>
-              <div style={{ ...line, fontSize: 22, color: MUTED }}>{visualLine('פרויקט חדש')}</div>
+              <div style={{ ...line, fontSize: 22, color: MUTED }}>{visualLine(copy.badge)}</div>
               <div style={{ ...pill, background: '#f1eff6', border: '2px solid #cfc9de', color: '#4a4560' }}>{visualLine(EMPLOYMENT_LABELS[project.employmentType])}</div>
-              <div style={{ ...pill, gap: 10, background: '#fbe9e6', border: '2px solid #e3a99f', color: '#a13d2d' }}><div style={{ display: 'flex', width: 16, height: 16, borderRadius: 8, background: '#d12f1b' }} />LIVE</div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
                 <div style={{ ...line, fontSize: 28 }}>{fitted(project.category, textWidth - 520, 28, 400, measure)}</div>
                 <div style={{ display: 'flex', width: 18, height: 18, borderRadius: 9, background: LIME }} />
@@ -93,7 +93,7 @@ export function InstagramCard({ project, format, measure }: { project: Instagram
           </div>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 14, marginTop: 30, fontSize: 26, fontWeight: 700 }}>
             <div style={{ display: 'flex', fontSize: 34, fontWeight: 400 }}>+</div>
-            <div style={line}>{visualLine(project.employmentType === 'employee' ? 'פרטים והגשת מועמדות' : 'פרטים והגשת הצעה')}</div>
+            <div style={line}>{visualLine(copy.details)}</div>
           </div>
         </div>
       </div>
@@ -103,7 +103,7 @@ export function InstagramCard({ project, format, measure }: { project: Instagram
         <div style={{ ...line, fontSize: 21, fontWeight: 700, color: INK }}>{`${url.pathname}${url.search}`}</div>
       </div>
       <div style={{ display: 'flex', position: 'absolute', right: 72, top: layout.footer, height: 98, alignItems: 'center', padding: '0 42px', background: LIME, borderRadius: 24, fontSize: 40, fontWeight: 800 }}>
-        <div style={line}>{visualLine(applyLabel(project.employmentType))}</div>
+        <div style={line}>{visualLine(copy.button)}</div>
       </div>
     </div>
   );
