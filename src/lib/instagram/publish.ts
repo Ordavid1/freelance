@@ -7,7 +7,7 @@ import { accountWriteDenied } from '@/lib/security/marketplace-policy';
 import { absoluteUrl } from '@/lib/seo/site';
 import { instagramClient, InstagramError, type InstagramClient } from './client';
 import type { InstagramCredentials } from './config';
-import { buildCaption, buildFirstComment, isInstagramEligible, type InstagramProject } from './content';
+import { buildCaption, buildFirstComment, isBackfillEligible, isInstagramEligible, type InstagramProject } from './content';
 import { INSTAGRAM_COLLECTION } from './queue';
 import { currentAccessToken } from './token';
 
@@ -20,7 +20,7 @@ const POLL_MS = 3_000;
 const POLL_TRIES = 10;
 
 type StepState = { containerId?: string; published?: boolean; mediaId?: string; commented?: boolean };
-type Job = { state: string; attempts: number; createdAt: number; nextAt?: number; leaseUntil?: number; steps?: Record<string, StepState> };
+type Job = { state: string; attempts: number; createdAt: number; backfill?: boolean; scheduledAt?: number; nextAt?: number; leaseUntil?: number; steps?: Record<string, StepState> };
 type Step = { name: string; params: (project: InstagramProject) => Record<string, string>; comment?: (project: InstagramProject) => string };
 
 export const imageUrl = (slug: string, format: 'post' | 'story') => absoluteUrl(`/social/instagram/${encodeURIComponent(slug)}/${format}`);
@@ -97,16 +97,18 @@ export async function publishInstagramPost(slug: string, credentials: InstagramC
   };
   try {
     if (job.attempts > MAX_ATTEMPTS) { await finish('failed', 'attempts'); return 'failed'; }
-    if (now - job.createdAt > MAX_AGE_MS) { await finish('skipped', 'expired'); return 'skipped'; }
+    // A backfill entry is queued long before it is due, so its age counts from its scheduled time.
+    if (now - (job.scheduledAt ?? job.createdAt) > MAX_AGE_MS) { await finish('skipped', 'expired'); return 'skipped'; }
     // Read fresh, not from the public cache: the project may have been closed or changed during the delay.
     const record = (await firestore().collection('projects').doc(slug).get()).data() as (ProjectDocument & { ownerUid?: string }) | undefined;
-    if (!record || !isInstagramEligible(record)) { await finish('skipped', 'ineligible'); return 'skipped'; }
+    if (!record || !(job.backfill === true ? isBackfillEligible(record) : isInstagramEligible(record))) { await finish('skipped', 'ineligible'); return 'skipped'; }
     if (record.ownerUid) {
       const denied = await accountWriteDenied(record.ownerUid);
       if (denied?.status === 503) return await retry();
       if (denied) { await finish('skipped', 'account-restricted'); return 'skipped'; }
     }
-    const project: InstagramProject = toPublicProject(slug, record) as InstagramProject;
+    // Only a backfill entry can reach this point with a closed project.
+    const project: InstagramProject = { ...toPublicProject(slug, record) as InstagramProject, closed: record.status === 'closed' };
     const client = deps.client ?? instagramClient(credentials);
     const sleep = deps.sleep ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)));
     let failed = false;

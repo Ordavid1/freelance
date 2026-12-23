@@ -2,6 +2,7 @@
 // and that a project is posted once however often things are retried.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { loadModule } from './helpers/load-ts.mjs';
 import { createFakeFirestore, DELETE_FIELD } from './helpers/fake-firestore.mjs';
@@ -195,6 +196,103 @@ test('the image route answers 404 for a project that may not be posted', async (
   assert.equal(ok.status, 200);
   assert.equal(ok.headers.get('content-type'), 'image/jpeg');
   for (const path of ['s1/post', 'c1/post', 'missing/post', 'p1/reel']) assert.equal((await get(path)).status, 404, path);
+});
+
+const closed = { ...open, status: 'closed' };
+const notBackfillable = {
+  archived: { ...open, status: 'archived' }, private: { ...closed, visibility: 'private' }, sample: { ...closed, sample: true },
+  unreal: { ...closed, unreal: true }, agent: { ...closed, owner: { kind: 'ai-agent' } }, untitled: { ...closed, title: ' ' },
+  external: { ...closed, origin: 'external' }, listing: { ...closed, sourceId: 'drushimavodot' },
+};
+
+test('backfill: accepts real open and closed projects, refuses synthetic, archived, external and duplicates', async () => {
+  assert.equal(content.isBackfillEligible(open), true);
+  assert.equal(content.isBackfillEligible(closed), true);
+  for (const [label, record] of Object.entries(notBackfillable)) assert.equal(content.isBackfillEligible(record), false, label);
+  const { backfillInstagramPosts } = loadModule('src/lib/instagram/backfill.ts', { env: ON });
+  const db = createFakeFirestore({ projects: { c1: closed, p1: open, done: closed, ...notBackfillable }, instagramPosts: { done: { state: 'done' } } });
+  const slugs = ['c1', ...Object.keys(notBackfillable), 'missing', 'ext:drushimavodot:1', 'done', 'c1', 'p1'];
+  const options = { spacingMs: 60_000, now: 5_000 };
+  const dry = await backfillInstagramPosts(db, slugs, { ...options, commit: false });
+  assert.equal(db.writes.length, 0);
+  assert.deepEqual(plain(dry.filter((result) => result.ok).map((result) => [result.slug, result.nextAt])), [['c1', 5_000], ['p1', 65_000]]);
+  assert.equal(dry.filter((result) => !result.ok).length, slugs.length - 2);
+  await backfillInstagramPosts(db, slugs, { ...options, commit: true });
+  assert.deepEqual(db.writes.map((write) => [write.type, write.id]), [['create', 'c1'], ['create', 'p1']]);
+  assert.deepEqual(plain(db.docs('instagramPosts').c1), { state: 'pending', attempts: 0, createdAt: 5_000, scheduledAt: 5_000, nextAt: 5_000, backfill: true, steps: {} });
+  const again = await backfillInstagramPosts(db, ['c1', 'p1'], { ...options, commit: true });
+  assert.ok(again.every((result) => !result.ok));
+  assert.equal(db.writes.length, 2);
+});
+
+test('backfill: the sweep posts in the given order, with neutral wording for a closed project', async () => {
+  const h = harness({ record: closed });
+  const day = 24 * 60 * 60_000;
+  await h.db.collection('projects').doc('a2').set(open);
+  const { backfillInstagramPosts } = loadModule('src/lib/instagram/backfill.ts', { env: ON });
+  // Queued in the order p1, a2 (not the order of their ids), far enough apart to outlive the 48-hour limit from queueing.
+  await backfillInstagramPosts(h.db, ['p1', 'a2'], { spacingMs: 3 * day, now: 1_000_000, commit: true });
+  assert.equal((await h.run()).done, 1);
+  h.tick(3 * day);
+  assert.equal((await h.run()).done, 1);
+  assert.deepEqual(h.calls.filter(([name, type]) => name === 'create' && type === 'FEED').map(([, , url]) => url), [`${SITE}/social/instagram/p1/post`, `${SITE}/social/instagram/a2/post`]);
+  const comments = h.calls.filter(([name]) => name === 'comment').map(([, , message]) => message);
+  assert.deepEqual(comments, [`לפרטי הפרויקט: ${SITE}/?project=p1`, `הגישו הצעה: ${SITE}/?project=a2`]);
+  const caption = content.buildCaption({ ...project, closed: true });
+  assert.ok(caption.includes('פרויקט שפורסם ב־Freelance Place'));
+  for (const claim of ['פרויקט חדש', 'הגישו']) assert.ok(!caption.includes(claim), claim);
+});
+
+test('backfill: the publish-time check still refuses a synthetic or archived project', async () => {
+  for (const record of [notBackfillable.sample, notBackfillable.archived]) {
+    const h = harness({ record });
+    await h.db.collection('instagramPosts').doc('p1').set({ state: 'pending', attempts: 0, createdAt: 0, scheduledAt: 1_000_000, nextAt: 1_000_000, backfill: true, steps: {} });
+    assert.equal((await h.run()).skipped, 1);
+    assert.equal(h.calls.length, 0);
+  }
+});
+
+test('the image route serves a closed project only while its own backfill entry is pending', async () => {
+  const entry = { state: 'pending', backfill: true };
+  const db = createFakeFirestore({
+    projects: { queued: closed, normal: closed, finished: closed, other: closed, ...notBackfillable },
+    instagramPosts: { queued: entry, normal: { state: 'pending' }, finished: { state: 'done', backfill: true }, ...Object.fromEntries(Object.keys(notBackfillable).map((slug) => [slug, entry])) },
+  });
+  const rendered = [];
+  const { GET } = loadModule('src/app/social/instagram/[slug]/[format]/route.ts', { env: ON, stubs: {
+    '@/lib/security/policy': { route: (_id, _options, handler) => handler },
+    '@/lib/instagram/render': { isImageFormat: () => true, renderInstagramImage: async (value) => { rendered.push(value.closed); return Buffer.from('jpeg'); } },
+    '@/lib/db/firestore': { firestore: () => db },
+    '@/lib/db/projects': { toPublicProject: (slug, data) => ({ slug, ...data }) },
+  } });
+  const status = async (slug) => (await GET({ request: new Request(`${SITE}/social/instagram/${slug}/post`) })).status;
+  assert.equal(await status('queued'), 200);
+  assert.deepEqual(rendered, [true]);
+  for (const slug of ['normal', 'finished', 'other', ...Object.keys(notBackfillable)]) assert.equal(await status(slug), 404, slug);
+});
+
+test('the images carry no LIVE pill, and a closed project gets the neutral badge', async () => {
+  const { renderToStaticMarkup } = (await import('react-dom/server')).default;
+  const React = (await import('react')).default;
+  const { InstagramCard } = loadModule('src/lib/instagram/card.tsx', { env: ON });
+  const { visualLine } = loadModule('src/lib/instagram/text.ts');
+  const markup = (format, value) => renderToStaticMarkup(React.createElement(InstagramCard, { project: value, format, measure: (text, size) => text.length * size / 2 }));
+  for (const format of ['post', 'story']) {
+    assert.ok(!markup(format, project).includes('LIVE'), format);
+    assert.ok(markup(format, project).includes(visualLine('פרויקט חדש')), format);
+    const neutral = markup(format, { ...project, closed: true });
+    assert.ok(neutral.includes(visualLine('פרויקט מהקהילה')) && !neutral.includes('LIVE'), format);
+    for (const claim of ['פרויקט חדש', 'הגישו הצעה']) assert.ok(!neutral.includes(visualLine(claim)), claim);
+  }
+});
+
+test('the backfill CLI checks its arguments before touching Firestore', () => {
+  const run = (...args) => spawnSync(process.execPath, ['--experimental-transform-types', 'scripts/instagram/backfill.ts', ...args], { encoding: 'utf8', env: { ...process.env, GOOGLE_CLOUD_PROJECT: '' } });
+  for (const args of [[], ['--slugs', 'a', '--spacing-minutes', '0', '--project', 'x'], ['--slugs', 'a', '--spacing-minutes', '5'], ['--nope']]) {
+    const result = run(...args);
+    assert.equal(result.status, 2, `${args.join(' ')}\n${result.stderr}`);
+    assert.match(result.stderr, /usage: backfill\.ts/);
+  }
 });
 
 test('the Graph client calls the documented endpoints with the token in a header', async () => {

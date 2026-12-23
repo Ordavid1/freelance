@@ -166,7 +166,7 @@ export const operations = {
 
   // Instagram auto-post of new projects (src/lib/instagram, docs/instagram-autopost.md). Both are dark until configured.
   'instagram.publish': scheduler('INSTAGRAM_SCHEDULER_EMAIL', '/api/maintenance/instagram', { notConfigured: { error: 'INSTAGRAM_NOT_CONFIGURED' } }),
-  'instagram.image': { auth: { kind: 'public', reason: 'The post image Instagram downloads: shows only fields of an open public project of a real member, and answers 404 while the feature is off.' }, burstLimit: 'instagram.image' },
+  'instagram.image': { auth: { kind: 'public', reason: 'The post image Instagram downloads: shows only fields of a public project of a real member (open, or closed while its backfill post is queued), and answers 404 while the feature is off.' }, burstLimit: 'instagram.image' },
 
   'support.read': { auth: { kind: 'optionalUser' }, account: 'any', errors: SUPPORT },
   'support.message': { auth: { kind: 'optionalUser' }, account: 'any', limit: 'support.message', anonymousLimit: 'support.message', humanCheck: 'support_message', errors: SUPPORT },

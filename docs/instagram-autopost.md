@@ -2,7 +2,7 @@
 
 When a member publishes an open, public project, it is posted to the Freelance Place Instagram account as a feed
 image (1080x1350, with the link in the caption and in a first comment) and a Story (1080x1920). Showcase/sample/AI-agent
-projects and external listings are never posted. Shipped dark.
+projects and external listings are never posted. Shipped dark. Past projects can be backfilled once by an operator (below).
 
 ## Flow
 
@@ -12,6 +12,27 @@ projects and external listings are never posted. Shipped dark.
 3. Instagram downloads the images from `/social/instagram/<slug>/post` and `/story`.
 
 Only projects published while the feature is switched on are queued.
+
+## Backfill of past projects (one time)
+
+```
+gcp-auth
+node --experimental-transform-types scripts/instagram/backfill.ts --project <gcp-project-id> --slugs a,b,c --spacing-minutes 30
+# check the output, then run the same command with --commit
+```
+
+- **Deploy first.** An app without backfill support drops a closed project's entry for good.
+- Accepted: open or closed, public, with a title and description, published by a real member. Refused (with the reason):
+  showcase/sample/AI-agent, archived, deleted, private, external listings, and any project that already has an
+  `instagramPosts` entry, in whatever state. The other slugs are still queued; the exit code is then 1.
+- A project a member imported from XPlace is their own project and is accepted; the output marks it `NOTE`, so it can be
+  left out of `--slugs`.
+- The sweep publishes due entries oldest first, each project fully before the next, so the order of `--slugs` is the
+  publishing order. A failed entry retries later with backoff and can then land after the ones that followed it.
+- Each entry carries `backfill: true`. Its 48-hour expiry counts from its scheduled time, not from when it was queued.
+- A closed project is not presented as new or open: "פרויקט שפורסם ב־Freelance Place" in the caption, the badge
+  "פרויקט מהקהילה", and "view the project" wording instead of "submit a proposal". Its images answer only while its
+  backfill entry is pending. To cancel a queued entry, set its `state` to `skipped` and delete `nextAt`.
 
 ## Turning it on (not done by the code)
 
