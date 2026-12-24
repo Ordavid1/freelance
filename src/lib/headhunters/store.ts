@@ -9,7 +9,7 @@ import { HANDLES_COLLECTION, HEADHUNTERS_COLLECTION, HEADHUNTER_MAIL_OUTBOX_COLL
 import { REVIEW_REASON_DISPLAY_NAME, REVIEW_REASON_FLAGGED_HANDLE, planCounter, type CounterPlan } from './counter.ts';
 import { countPublishedProjects, countsTowardHeadhunter, isEligible, type CountableProject } from './counting.ts';
 import { handleSkeleton } from './handle.ts';
-import { MAILED_ACTIONS } from './mail.ts';
+import { MAILED_ACTIONS, REVIEW_REQUEST_KIND, REVIEW_REQUEST_NEW, type ReviewRequestMailInput } from './mail.ts';
 import { trialEndsAtFrom } from './trial.ts';
 import { nextStatus, type DecisionInput, type ModerationAction } from './moderation.ts';
 import type { HeadhunterInput, HeadhunterStatus } from './types.ts';
@@ -35,6 +35,22 @@ export function millis(value: unknown): number | null {
 
 const present = (value: unknown) => value !== undefined && value !== null;
 const publishedOf = (snapshot: DocumentSnapshot) => { const value = Number(snapshot.get('counters.published')); return Number.isFinite(value) && value > 0 ? Math.floor(value) : 0; };
+
+// ---------------------------------------------------------------------------------------------
+// The operator's review notice
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Queue the email that tells the site operators a page was requested, in the SAME transaction as the write that requests it,
+ * so a committed request cannot lose its notice. Queued for every new application and every change INTO `pending` made by
+ * the owner or the counter (not by a moderator). Returns the job id. A write: call it after all of the transaction's reads.
+ */
+function queueReviewNotice(tx: Transaction, db: Firestore, request: Omit<ReviewRequestMailInput, 'reason'> & { reason?: string }): string {
+  const ref = db.collection(HEADHUNTER_MAIL_OUTBOX_COLLECTION).doc();
+  const { reason, ...fields } = request;
+  tx.create(ref, { kind: REVIEW_REQUEST_KIND, ...fields, ...(reason ? { reason } : {}), state: 'pending', attempts: 0, nextAt: Date.now(), leaseUntil: 0, createdAt: now() });
+  return ref.id;
+}
 
 // ---------------------------------------------------------------------------------------------
 // Handles
@@ -78,7 +94,7 @@ const withHandleFlags = (current: unknown, handleFlags: string[]): string[] =>
 // ---------------------------------------------------------------------------------------------
 
 export type ApplyResult =
-  | { ok: true; status: HeadhunterStatus; handle: string; published: number; eligible: boolean }
+  | { ok: true; status: HeadhunterStatus; handle: string; published: number; eligible: boolean; /** The operator notice queued in the same transaction. */ reviewJobId: string }
   | { ok: false; code: 'EXISTS' | 'TAKEN' };
 
 /**
@@ -104,12 +120,13 @@ export async function applyAsHeadhunter(db: Firestore, uid: string, input: Headh
       flags: handleFlags,
       attestedAt: now(), version: 1, createdAt: now(), updatedAt: now(),
     });
-    return { ok: true, status, handle, published: plan.published, eligible: plan.setEligibleAt };
+    const reviewJobId = queueReviewNotice(tx, db, { uid, handle, displayName: input.displayName, status: status === 'pending' ? 'pending' : 'draft', reason: REVIEW_REQUEST_NEW, fastTrack: input.fastTrack === true });
+    return { ok: true, status, handle, published: plan.published, eligible: plan.setEligibleAt, reviewJobId };
   });
 }
 
 export type UpdateResult =
-  | { ok: true; status: HeadhunterStatus; handle: string; statusChanged: boolean; /** The page can be indexed (threshold reached); false for a fast-track trial page. */ eligible: boolean }
+  | { ok: true; status: HeadhunterStatus; handle: string; statusChanged: boolean; /** The page can be indexed (threshold reached); false for a fast-track trial page. */ eligible: boolean; /** Set when the save sent the record to review. */ reviewJobId?: string }
   | { ok: false; code: 'NOT_FOUND' | 'BLOCKED' };
 
 const OPTIONAL_FIELDS = ['city', 'tagline', 'about', 'share'] as const;
@@ -141,12 +158,16 @@ export async function updateHeadhunter(db: Firestore, uid: string, input: Headhu
       patch.reviewReason = reviewReason ?? FieldValue.delete();
     }
     tx.update(ref, patch);
-    return { ok: true, status, handle: snapshot.get('handle') as string, statusChanged: status !== current, eligible: present(snapshot.get('eligibleAt')) };
+    const handle = snapshot.get('handle') as string;
+    const reviewJobId = status === 'pending' && current !== 'pending'
+      ? queueReviewNotice(tx, db, { uid, handle, displayName: input.displayName, status: 'pending', reason: reviewReason, fastTrack: snapshot.get('fastTrack') === true })
+      : undefined;
+    return { ok: true, status, handle, statusChanged: status !== current, eligible: present(snapshot.get('eligibleAt')), ...(reviewJobId ? { reviewJobId } : {}) };
   });
 }
 
 export type RenameResult =
-  | { ok: true; handle: string; previous: string; status: HeadhunterStatus; eligible: boolean }
+  | { ok: true; handle: string; previous: string; status: HeadhunterStatus; eligible: boolean; /** Set when the rename sent the record to review. */ reviewJobId?: string }
   | { ok: false; code: 'NOT_FOUND' | 'BLOCKED' | 'SAME' | 'TAKEN' }
   | { ok: false; code: 'COOLDOWN'; retryAfterDays: number };
 
@@ -182,7 +203,10 @@ export async function renameHandle(db: Firestore, uid: string, handle: string, h
       flags: withHandleFlags(snapshot.get('flags'), handleFlags),
       ...(flagged ? { status: 'pending', reviewReason: REVIEW_REASON_FLAGGED_HANDLE } : {}),
     });
-    return { ok: true, handle, previous, status: flagged ? 'pending' : status, eligible: present(snapshot.get('eligibleAt')) };
+    const reviewJobId = flagged
+      ? queueReviewNotice(tx, db, { uid, handle, displayName: snapshot.get('displayName') as string, status: 'pending', reason: REVIEW_REASON_FLAGGED_HANDLE, fastTrack: snapshot.get('fastTrack') === true })
+      : undefined;
+    return { ok: true, handle, previous, status: flagged ? 'pending' : status, eligible: present(snapshot.get('eligibleAt')), ...(reviewJobId ? { reviewJobId } : {}) };
   });
 }
 
@@ -190,7 +214,7 @@ export async function renameHandle(db: Firestore, uid: string, handle: string, h
 // The published-project counter
 // ---------------------------------------------------------------------------------------------
 
-export type CounterOutcome = { handle: string; statusChanged: boolean; becameEligible: boolean; status: HeadhunterStatus };
+export type CounterOutcome = { handle: string; statusChanged: boolean; becameEligible: boolean; status: HeadhunterStatus; /** Set when the count sent the record to review. */ reviewJobId?: string };
 
 function writeCounter(tx: Transaction, snapshot: DocumentSnapshot, plan: CounterPlan, options: { touchLastProject?: boolean } = {}): CounterOutcome {
   const patch: Record<string, unknown> = { 'counters.published': plan.published, updatedAt: now() };
@@ -202,7 +226,12 @@ function writeCounter(tx: Transaction, snapshot: DocumentSnapshot, plan: Counter
     if (plan.reviewReason) patch.reviewReason = plan.reviewReason;
   }
   tx.update(snapshot.ref, patch);
-  return { handle: snapshot.get('handle') as string, statusChanged: plan.statusChanged, becameEligible: plan.becameEligible, status: (plan.status ?? snapshot.get('status')) as HeadhunterStatus };
+  const handle = snapshot.get('handle') as string;
+  // planCounter sets `status` only when it differs from the current one, so this is always a change into review.
+  const reviewJobId = plan.status === 'pending'
+    ? queueReviewNotice(tx, snapshot.ref.firestore, { uid: snapshot.id, handle, displayName: snapshot.get('displayName') as string, status: 'pending', reason: plan.reviewReason, fastTrack: snapshot.get('fastTrack') === true })
+    : undefined;
+  return { handle, statusChanged: plan.statusChanged, becameEligible: plan.becameEligible, status: (plan.status ?? snapshot.get('status')) as HeadhunterStatus, ...(reviewJobId ? { reviewJobId } : {}) };
 }
 
 const counterInput = (snapshot: DocumentSnapshot) => ({ status: snapshot.get('status'), published: publishedOf(snapshot), hasEligibleAt: present(snapshot.get('eligibleAt')), fastTrack: snapshot.get('fastTrack') === true });

@@ -4,6 +4,7 @@ import { announceMinisites } from '@/lib/headhunters/indexnow';
 import { validateHandle } from '@/lib/headhunters/handle';
 import { HEADHUNTER_MIN_PROJECTS } from '@/lib/headhunters/constants';
 import { HEADHUNTER_API_ERRORS } from '@/lib/headhunters/messages';
+import { kickHeadhunterMailJob } from '@/lib/notifications/headhunter-outbox';
 import type { HeadhunterRecord } from '@/lib/headhunters/types';
 import { validateHeadhunterInput } from '@/lib/headhunters/validation';
 import { ownerView } from '@/lib/headhunters/view';
@@ -44,6 +45,7 @@ export const POST = route('headhunter.apply', { gate: () => headhunterGate({ app
         : NextResponse.json({ code: 'HANDLE_TAKEN', field: 'handle', error: HEADHUNTER_API_ERRORS.HANDLE_TAKEN }, { status: 409 });
     }
     invalidateHeadhunterCache(result.handle);
+    kickHeadhunterMailJob(result.reviewJobId);
     return NextResponse.json({ ok: true, status: result.status, handle: result.handle, published: result.published, required: HEADHUNTER_MIN_PROJECTS }, { status: 201, headers: NO_STORE });
   } catch {
     return NextResponse.json({ error: HEADHUNTER_API_ERRORS.UNAVAILABLE }, { status: 503 });
@@ -64,6 +66,7 @@ export const PATCH = route('headhunter.update', { gate: () => headhunterGate(), 
     }
     // Contact, tagline and the rest are public on an approved page, so any edit expires the cached page.
     invalidateHeadhunterCache(result.handle);
+    kickHeadhunterMailJob(result.reviewJobId);
     // A live page changed (or just left review): tell search engines. Drafts and pending records have no public page.
     if (result.eligible && (result.status === 'approved' || result.statusChanged)) announceMinisites([result.handle]);
     return NextResponse.json({ ok: true, status: result.status }, { headers: NO_STORE });

@@ -155,7 +155,7 @@ test('apply creates a draft record and claims the handle (with its skeleton) in 
   assert.equal(stored.version, 1);
   assert.equal(stored.attested, undefined, 'the attestation flag itself is not stored');
   assert.deepEqual({ ...w.db.docs('handles')['acme-hr'] }, { handle: 'acme-hr', ownerUid: owner.uid, state: 'active', skeleton: 'acmehr', createdAt: 'SERVER_TS' });
-  assert.deepEqual(w.db.writes.map((write) => write.collection).sort(), ['handles', 'headhunters'], 'only the two documents of the claim');
+  assert.deepEqual(w.db.writes.map((write) => write.collection).sort(), ['handles', 'headhunterMailOutbox', 'headhunters'], 'the two documents of the claim and the review notice');
   assert.deepEqual(w.state.revalidated, ['headhunters', 'headhunter:acme-hr']);
   assert.deepEqual(withLimits(w.state), ['headhunter.edit']);
   assert.equal((await call(w.routes.headhunter(), 'POST', '/api/headhunter', form({ handle: 'other-name' }))).status, 409, 'one record per account');
@@ -507,7 +507,8 @@ test('reconcile with write applies the same unlock and review rules as the live 
   const w = world({ seed: { headhunters: { [owner.uid]: record({ counters: { published: 3 } }) }, projects: projects(10) } });
   const result = await w.routes.data().reconcileHeadhunter(owner.uid, { write: true });
   assert.deepEqual({ published: counters(w).counters.published, status: counters(w).status, eligibleAt: counters(w).eligibleAt }, { published: 10, status: 'pending', eligibleAt: 'SERVER_TS' });
-  assert.deepEqual({ ...result.outcome }, { handle: 'acme-hr', statusChanged: true, becameEligible: true, status: 'pending' });
+  const [reviewJobId] = Object.keys(w.db.docs('headhunterMailOutbox'));
+  assert.deepEqual({ ...result.outcome }, { handle: 'acme-hr', statusChanged: true, becameEligible: true, status: 'pending', reviewJobId });
 });
 
 // ---------------------------------------------------------------------------------------------

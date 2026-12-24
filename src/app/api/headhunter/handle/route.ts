@@ -3,6 +3,7 @@ import { checkHandleAvailability, headhunterGate, invalidateHeadhunterCache, ren
 import { announceMinisites } from '@/lib/headhunters/indexnow';
 import { validateHandle } from '@/lib/headhunters/handle';
 import { handleCooldownError, HEADHUNTER_API_ERRORS } from '@/lib/headhunters/messages';
+import { kickHeadhunterMailJob } from '@/lib/notifications/headhunter-outbox';
 import { route } from '@/lib/security/policy';
 
 export const runtime = 'nodejs';
@@ -40,6 +41,7 @@ export const POST = route('headhunter.handle.rename', { gate: () => headhunterGa
     // Both URLs change: the new one starts resolving, the old one redirects.
     invalidateHeadhunterCache(result.handle);
     invalidateHeadhunterCache(result.previous);
+    kickHeadhunterMailJob(result.reviewJobId);
     // A fast-track trial page (not eligible yet) is noindex and was never announced, so there is nothing to tell crawlers.
     if (result.eligible) announceMinisites([result.handle, result.previous]);
     return NextResponse.json({ ok: true, handle: result.handle, status: result.status }, { headers: NO_STORE });
