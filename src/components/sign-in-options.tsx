@@ -64,7 +64,7 @@ export function SignInOptions({ onSignedIn, top }: { onSignedIn: () => void; top
 
   async function googleSignIn() {
     const auth = authClient;
-    if (!auth) { setError(authLoadFailed ? 'לא ניתן לטעון את אפשרויות ההתחברות.' : 'אפשרות ההתחברות עדיין נטענת. נסו שוב בעוד רגע.'); return; }
+    if (!auth) return; // The button stays disabled until the client is ready.
     // Started synchronously, first thing in the click, so the popup keeps the click's user activation.
     const popup = signInWithPopup(auth, new GoogleAuthProvider());
     setBusy(true); setError(''); setNotice('');
@@ -85,7 +85,7 @@ export function SignInOptions({ onSignedIn, top }: { onSignedIn: () => void; top
   return <>
     {top}
     <button className="google-signin" type="button" disabled={busy || !googleSignInEnabled || !authClient} onClick={googleSignIn}><span aria-hidden="true">G</span> המשך עם Google</button>
-    {authLoadFailed && <p className="error-text" role="status">התחברות Google עדיין לא זמינה. יש לבדוק את הגדרות Google Identity Platform.</p>}
+    {(authLoadFailed || (authClient && !googleSignInEnabled)) && <p className="error-text" role="status">התחברות Google עדיין לא זמינה. יש לבדוק את הגדרות Google Identity Platform.</p>}
     {passwordSignInEnabled && <><div className="signin-divider"><span>{passwordCopy.orWithEmail}</span></div><PasswordAuth key={pendingGoogle?.email ?? 'plain'} pendingGoogle={pendingGoogle?.credential} initialEmail={pendingGoogle?.email} onSignedIn={onSignedIn} /></>}
     {notice && <p className="signin-notice" role="status">{notice}</p>}
     {error && <p className="error-text" role="alert">{error}</p>}
