@@ -26,7 +26,22 @@ export function SignInOptions({ onSignedIn, top }: { onSignedIn: () => void; top
   // A Google sign-in that Firebase refused because the address already has a password: kept so it can be linked after the password sign-in.
   const [pendingGoogle, setPendingGoogle] = useState<{ credential: AuthCredential; email: string } | null>(null);
 
-  useEffect(() => { getClientAuth().then(({ googleSignInEnabled: enabled, passwordSignInEnabled: password }) => { setGoogleSignInEnabled(enabled); setPasswordSignInEnabled(password); }).catch(() => {}); }, []);
+  // The ready Auth instance. Browsers open a popup only inside the click's user activation, so signInWithPopup must be the click handler's first
+  // call: the config fetch and setPersistence run here, before any click, never between the click and the popup.
+  const [authClient, setAuthClient] = useState<Auth | null>(null);
+  const [authLoadFailed, setAuthLoadFailed] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    getClientAuth()
+      .then(async ({ auth, persistence, googleSignInEnabled: enabled, passwordSignInEnabled: password }) => {
+        await setPersistence(auth, persistence);
+        if (!active) return;
+        setGoogleSignInEnabled(enabled); setPasswordSignInEnabled(password); setAuthClient(auth);
+      })
+      .catch(() => { if (active) setAuthLoadFailed(true); });
+    return () => { active = false; };
+  }, []);
 
   async function establishSession(auth: Auth, authUser: Awaited<ReturnType<typeof signInWithPopup>>['user'], isNewUser: boolean) {
     const csrfResponse = await fetch('/api/auth/csrf', { cache: 'no-store' });
@@ -48,11 +63,13 @@ export function SignInOptions({ onSignedIn, top }: { onSignedIn: () => void; top
   }
 
   async function googleSignIn() {
+    const auth = authClient;
+    if (!auth) return; // The button stays disabled until the client is ready.
+    // Started synchronously, first thing in the click, so the popup keeps the click's user activation.
+    const popup = signInWithPopup(auth, new GoogleAuthProvider());
     setBusy(true); setError(''); setNotice('');
     try {
-      const { auth, persistence } = await getClientAuth();
-      await setPersistence(auth, persistence);
-      const credential = await signInWithPopup(auth, new GoogleAuthProvider());
+      const credential = await popup;
       await establishSession(auth, credential.user, beginGoogleSignIn(credential.user.uid, getAdditionalUserInfo(credential)?.isNewUser === true));
     } catch (cause) {
       const credential = GoogleAuthProvider.credentialFromError(cause as Parameters<typeof GoogleAuthProvider.credentialFromError>[0]);
@@ -67,8 +84,8 @@ export function SignInOptions({ onSignedIn, top }: { onSignedIn: () => void; top
 
   return <>
     {top}
-    <button className="google-signin" type="button" disabled={busy || !googleSignInEnabled} onClick={googleSignIn}><span aria-hidden="true">G</span> המשך עם Google</button>
-    {!googleSignInEnabled && <p className="error-text" role="status">התחברות Google עדיין לא זמינה. יש לבדוק את הגדרות Google Identity Platform.</p>}
+    <button className="google-signin" type="button" disabled={busy || !googleSignInEnabled || !authClient} onClick={googleSignIn}><span aria-hidden="true">G</span> המשך עם Google</button>
+    {(authLoadFailed || (authClient && !googleSignInEnabled)) && <p className="error-text" role="status">התחברות Google עדיין לא זמינה. יש לבדוק את הגדרות Google Identity Platform.</p>}
     {passwordSignInEnabled && <><div className="signin-divider"><span>{passwordCopy.orWithEmail}</span></div><PasswordAuth key={pendingGoogle?.email ?? 'plain'} pendingGoogle={pendingGoogle?.credential} initialEmail={pendingGoogle?.email} onSignedIn={onSignedIn} /></>}
     {notice && <p className="signin-notice" role="status">{notice}</p>}
     {error && <p className="error-text" role="alert">{error}</p>}
