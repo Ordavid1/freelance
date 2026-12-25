@@ -47,6 +47,7 @@ export function createFakeFirestore(seed = {}) {
   };
   const docRef = (name, id) => ({
     __kind: 'doc', id, collection: name,
+    get firestore() { return db; },
     get: async () => snapshot(name, id),
     create: async (data) => apply({ type: 'create', name, id, data }),
     set: async (data, options) => apply({ type: 'set', name, id, data, merge: options?.merge }),
@@ -83,7 +84,7 @@ export function createFakeFirestore(seed = {}) {
     doc: (id = `auto-${++autoId}`) => docRef(name, id),
     add: async (data) => { const id = `auto-${++autoId}`; apply({ type: 'create', name, id, data }); return docRef(name, id); },
   });
-  return {
+  const db = {
     collection,
     writes,
     queries,
@@ -110,4 +111,5 @@ export function createFakeFirestore(seed = {}) {
       throw new Error('ABORTED: too much contention');
     },
   };
+  return db;
 }
