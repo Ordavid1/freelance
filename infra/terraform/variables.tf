@@ -172,6 +172,11 @@ variable "support_allowed_reply_emails" {
   default     = []
   description = "Additional owner/team email addresses allowed to reply into chat. The support inbox is always allowed."
 }
+variable "headhunter_review_notify_emails" {
+  type        = list(string)
+  default     = []
+  description = "Operator addresses emailed when an agency minisite is requested. Empty uses the support inbox."
+}
 variable "slack_secrets" {
   type        = map(object({ project = string, name = string, version = string }))
   default     = {}

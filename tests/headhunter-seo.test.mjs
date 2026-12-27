@@ -376,7 +376,7 @@ test('IndexNow: a rename announces both the new and the old URL; a header edit o
   });
   const gate = async () => ({ ok: true, config: { enabled: true, applicationsOpen: true } });
   const renameRoute = loadModule('src/app/api/headhunter/handle/route.ts', { env, stubs: stubs({
-    '@/lib/db/headhunters': { headhunterGate: gate, invalidateHeadhunterCache() {}, checkHandleAvailability: async () => ({ ok: true }), renameHandle: async () => ({ ok: true, handle: 'new-name', previous: 'old-name', status: 'approved', eligible: true }) },
+    '@/lib/notifications/headhunter-outbox': { kickHeadhunterMailJob() {} }, '@/lib/db/headhunters': { headhunterGate: gate, invalidateHeadhunterCache() {}, checkHandleAvailability: async () => ({ ok: true }), renameHandle: async () => ({ ok: true, handle: 'new-name', previous: 'old-name', status: 'approved', eligible: true }) },
   }) });
   const response = await renameRoute.POST(new Request(`${SITE}/api/headhunter/handle`, { method: 'POST', body: JSON.stringify({ handle: 'new-name' }) }));
   assert.equal(response.status, 200);
@@ -385,7 +385,7 @@ test('IndexNow: a rename announces both the new and the old URL; a header edit o
   submitted.length = 0;
   const live = record();
   const edit = (result) => loadModule('src/app/api/headhunter/route.ts', { env, stubs: stubs({
-    '@/lib/db/headhunters': { headhunterGate: gate, invalidateHeadhunterCache() {}, applyAsHeadhunter: async () => ({}), isAccountActive: async () => true, getHeadhunter: async () => live, updateHeadhunter: async () => result },
+    '@/lib/notifications/headhunter-outbox': { kickHeadhunterMailJob() {} }, '@/lib/db/headhunters': { headhunterGate: gate, invalidateHeadhunterCache() {}, applyAsHeadhunter: async () => ({}), isAccountActive: async () => true, getHeadhunter: async () => live, updateHeadhunter: async () => result },
   }) });
   const patch = (route) => route.PATCH(new Request(`${SITE}/api/headhunter`, { method: 'PATCH', body: JSON.stringify({ tagline: 'New tagline' }) }));
   assert.equal((await patch(edit({ ok: true, status: 'approved', handle: 'acme-hr', statusChanged: false, eligible: true }))).status, 200);

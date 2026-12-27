@@ -76,7 +76,6 @@ function loadOutbox({ identity = { email: 'Owner@Example.com', emailVerified: tr
       'next/server': { after: (task) => { kicks.push(task); } },
       '@/lib/db/firestore': { firestore: () => db },
       '@/lib/auth/firebase-admin': { adminAuth: () => ({ getUser: async () => { if (authError) throw authError; return identity; } }) },
-      '@/lib/support/config': { mailbox: (value) => (/@/.test(value) ? value : null) },
       resend: { Resend: class { emails = { send: async (payload, options) => { if (send) return send(payload, options); sent.push({ payload, options }); return { data: { id: 'm1' } }; } }; } },
     },
   });

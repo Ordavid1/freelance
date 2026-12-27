@@ -594,6 +594,10 @@ resource "google_cloud_run_v2_service" "engine" {
         name  = "SUPPORT_ALLOWED_REPLY_EMAILS"
         value = join(",", var.support_allowed_reply_emails)
       }
+      env {
+        name  = "HEADHUNTER_REVIEW_NOTIFY_EMAILS"
+        value = join(",", var.headhunter_review_notify_emails)
+      }
       dynamic "env" {
         for_each = var.resend_secrets
         content {
