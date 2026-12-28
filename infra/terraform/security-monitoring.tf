@@ -1,6 +1,6 @@
 variable "security_owner_email" {
   type        = string
-  default     = "or@ailead.work"
+  default     = "or@orda-studio.dev"
   description = "Owner-authorized destination for marketplace operational alerts."
 }
 resource "google_monitoring_notification_channel" "security_owner" {

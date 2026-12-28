@@ -129,7 +129,7 @@ test('the facts name the support inbox, never the legal operator address', async
     await triageConversation(input());
     const [prompt] = lastCall().arguments;
     assert.match(prompt, /Support email: support-inbox@example\.com/);
-    assert.equal(prompt.includes('or@ailead.work'), false);
+    assert.equal(prompt.includes('or@orda-studio.dev'), false);
     delete process.env.SUPPORT_INBOX_EMAIL;
     await triageConversation(input());
     assert.match(lastCall().arguments[0], /Support email: customer@freelance-place\.com/);
