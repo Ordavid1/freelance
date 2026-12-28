@@ -2,7 +2,7 @@
 
 Status as of 9 November 2026 (Asia/Jerusalem). The Hebrew privacy policy (`/privacy`) and terms (`/terms`) are implemented and deployed to the production Cloud Run application. **The public domain cutover and public HTTPS verification are not complete.**
 
-Operator/contact: Or David AI Assimilation Services (Or David), `or@ailead.work`. The original legal work was merged through [PR #2](https://github.com/Ordavid1/freelance/pull/2). Subsequent revisions reconcile the profile-started trial and use 9 November 2026 as the final legal update date. See [the evidence audit](../docs/legal-data-audit.md).
+Operator/contact: Or David AI Assimilation Services (Or David), `or@orda-studio.dev`. The original legal work was merged through [PR #2](https://github.com/Ordavid1/freelance/pull/2). Subsequent revisions reconcile the profile-started trial and use 9 November 2026 as the final legal update date. See [the evidence audit](../docs/legal-data-audit.md).
 
 ## Verified production application
 
