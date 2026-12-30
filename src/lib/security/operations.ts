@@ -107,6 +107,8 @@ export const operations = {
 
   'project.list': { auth: { kind: 'optionalUser' }, account: 'any' },
   'project.create': { auth: { kind: 'user' }, account: 'active', limit: 'project.create', errors: signIn('יש להתחבר כדי לפרסם פרויקט.') },
+  // Editing a published project: owner only (checked in the handler), same field validation as create.
+  'project.update': { auth: { kind: 'user' }, account: 'active', limit: 'project.update', errors: signIn('יש להתחבר כדי לערוך פרויקט.') },
   'project.close': { auth: { kind: 'user' }, account: 'any', errors: signIn('יש להתחבר כדי לסגור פרויקט.') },
   'profile.read': { auth: { kind: 'user' }, account: 'any', errors: signIn('יש להתחבר כדי לצפות בפרופיל.') },
   'profile.update': { auth: { kind: 'user' }, account: 'active', limit: 'profile.update', errors: signIn('יש להתחבר כדי לשמור פרופיל.') },

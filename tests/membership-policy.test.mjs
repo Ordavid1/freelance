@@ -18,7 +18,7 @@ await mock.module('../src/lib/db/firestore.ts',{namedExports:{firestore:()=>({co
 await mock.module('../src/lib/db/headhunters.ts',{namedExports:{readHeadhunterForCounter:async()=>null,applyProjectCreated:()=>null,invalidateAfterCounter:()=>{}}});
 await mock.module('../src/lib/db/projects.ts',{namedExports:{listOpenProjects:async()=>[],getOpenProject:async()=>null,listFeedProjects:async()=>[],toPublicProject:(slug,data)=>({slug,title:data.title})}});
 // The lifecycle hooks need Next's request scope (revalidateTag, after); tests/seo-indexnow.test.mjs covers them and the route wiring.
-await mock.module('../src/lib/projects/events.ts',{namedExports:{onProjectPublished:()=>{},onProjectClosed:()=>{}}});
+await mock.module('../src/lib/projects/events.ts',{namedExports:{onProjectPublished:()=>{},onProjectClosed:()=>{},onProjectChanged:()=>{}}});
 const projects=await import('../src/app/api/marketplace/projects/route.ts');
 const proposals=await import('../src/app/api/marketplace/proposals/route.ts');
 const conversations=await import('../src/app/api/marketplace/conversations/route.ts');

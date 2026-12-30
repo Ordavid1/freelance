@@ -37,6 +37,7 @@ const ProfileSetup = dynamic(() => import('@/components/publisher-profile-setup'
 const StudioInbox = dynamic(() => import('@/components/studio-tools').then((module) => module.StudioInbox));
 const BidForm = dynamic(() => import('@/components/studio-tools').then((module) => module.BidForm));
 const ProjectProposals = dynamic(() => import('@/components/project-proposals').then((module) => module.ProjectProposals));
+const ProjectEditor = dynamic(() => import('@/components/actions').then((module) => module.ProjectEditor));
 const CloseProjectButton = dynamic(() => import('@/components/project-proposals').then((module) => module.CloseProjectButton));
 // The hard-coded demo cards in lib/data.ts have no project page and closed projects answer 404 there,
 // so only open projects from the database link to their own page.
@@ -55,7 +56,7 @@ export default function WorkspaceHome(props: WorkspaceHomeProps) { return <Viewe
 function WorkspaceHomeContent({children, initialView = 'הבית שלי', initialProjects = null, headhunterEntry = false, mcpEntry = false}: WorkspaceHomeProps){
  const viewer=useViewer();const signedIn=viewer.status==='signed-in';const viewerName=viewer.user?.name||viewer.user?.email?.split('@')[0]||'';
  // The server renders the public feed; the client only fetches it when the server could not (initialProjects === null).
- const [tags,setTags]=useState<string[]>([]);const [liveProjects,setLiveProjects]=useState<Project[]>(initialProjects||[]);const [ownProjects,setOwnProjects]=useState<Project[]>([]);const [matched,setMatched]=useState(false);const [includeAdjacent,setIncludeAdjacent]=useState(true);const [saved,setSaved]=useState<string[]>([]);
+ const [tags,setTags]=useState<string[]>([]);const [liveProjects,setLiveProjects]=useState<Project[]>(initialProjects||[]);const [ownProjects,setOwnProjects]=useState<Project[]>([]);const [editingSlug,setEditingSlug]=useState<string|null>(null);const [matched,setMatched]=useState(false);const [includeAdjacent,setIncludeAdjacent]=useState(true);const [saved,setSaved]=useState<string[]>([]);
  useEffect(()=>{if(initialProjects)return;let active=true;void fetch('/api/marketplace/projects',{cache:'no-store'}).then(response=>response.ok?response.json():{items:[]}).then(data=>{if(active)setLiveProjects(data.items||[])}).catch(()=>{});return()=>{active=false}},[]);
  // A newly published project is merged locally; the public feed is only re-fetched for events without one.
  useEffect(()=>{const onPublished=(event:Event)=>{const project=(event as CustomEvent)?.detail;if(project?.slug){setLiveProjects(old=>[project,...old.filter(item=>item.slug!==project.slug)]);setOwnProjects(old=>[project,...old.filter(item=>item.slug!==project.slug)]);return}void (async()=>{try{const [publicResponse,ownResponse]=await Promise.all([fetch('/api/marketplace/projects',{cache:'no-store'}),signedIn?fetch('/api/marketplace/projects?mine=1',{cache:'no-store'}):Promise.resolve(null)]);if(publicResponse.ok)setLiveProjects((await publicResponse.json()).items||[]);if(ownResponse?.ok)setOwnProjects((await ownResponse.json()).items||[])}catch{}})()};window.addEventListener('fz-project-published',onPublished);return()=>window.removeEventListener('fz-project-published',onPublished)},[signedIn]);
@@ -120,6 +121,12 @@ function WorkspaceHomeContent({children, initialView = 'הבית שלי', initia
      setLiveProjects(close);
      setOpen((current) => current === project.slug ? null : current);
    };
+   const saveEdit = (updated: Partial<Project>) => {
+     const apply = (items: Project[]) => items.map((item) => item.slug === project.slug ? { ...item, ...updated, slug: item.slug } : item);
+     setOwnProjects(apply);
+     setLiveProjects(apply);
+     setEditingSlug(null);
+   };
    return <article className={`studio-project ${isOpen ? 'expanded' : ''} ${projectStatusValue === 'closed' ? 'closed' : ''}`} id={projectCardId(project.slug)} key={project.slug}>
      <div className={`project-summary${isShareable(project) ? ' has-share' : ''}${project.headhunter ? ' has-hh-tag' : ''}`}>
        {project.headhunter && <div className="project-category" onClick={(event) => { if (!(event.target as HTMLElement).closest('a')) setOpen(isOpen ? null : project.slug); }}>{categoryLabel}<HeadhunterTag headhunter={project.headhunter}/><small>{project.posted}</small></div>}
@@ -131,10 +138,12 @@ function WorkspaceHomeContent({children, initialView = 'הבית שלי', initia
          {projectStatusValue === 'open' && <ProjectDescription text={project.description}/>}
          {projectStatusValue === 'open' && <div className="project-bottom"><strong dir="ltr">{project.budget}</strong><span>{project.deadline}</span><b>{isOpen ? 'סגירה −' : viewingOwn ? 'פרטים נוספים ＋' : 'פרטים והגשת הצעה ＋'}</b></div>}
        </button>
+       {viewingOwn && projectStatusValue === 'open' && !project.sample && <div className="project-close-action project-edit-action"><button type="button" aria-expanded={editingSlug === project.slug} onClick={() => setEditingSlug(editingSlug === project.slug ? null : project.slug)}>{editingSlug === project.slug ? 'ביטול העריכה' : 'עריכת הפרויקט'}</button></div>}
        {viewingOwn && projectStatusValue === 'open' && <CloseProjectButton projectSlug={project.slug} onClosed={closeProject}/>}
        <button className="studio-save" aria-label={saved.includes(project.slug) ? 'הסרת פרויקט שמור' : 'שמירת פרויקט'} aria-pressed={saved.includes(project.slug)} disabled={project.sample || projectStatusValue === 'closed'} onClick={() => void toggleSaved(project)}>{saved.includes(project.slug) ? '♥' : '♡'}</button>
        {isShareable(project) && <ShareProjectButton slug={project.slug} title={project.title}/>}
      </div>
+     {viewingOwn && projectStatusValue === 'open' && editingSlug === project.slug && <ProjectEditor project={{ ...project, employmentType: employmentTypeOf(project), skills: projectSkills(project) }} onSaved={(updated) => saveEdit(updated as Partial<Project>)} onCancel={() => setEditingSlug(null)}/>}
      {viewingOwn && (projectStatusValue !== 'closed' || isOpen) && <ProjectProposals projectSlug={project.slug} initialStatus={projectStatusValue}/>}
      {isOpen && <div className="project-expanded"><div className="expanded-facts"><div><h3>על הלקוח/ה</h3><p>{project.client}{showsAiBadge(project) && <span className="ai-agent-badge">{AI_AGENT_BADGE}</span>}</p><small>{project.sample ? SAMPLE_CLIENT_HISTORY : project.clientHistory}</small>{project.sample && project.ownerPersona && <small>{project.ownerPersona}</small>}</div><div><h3>כישורים רלוונטיים</h3><div className="studio-tags">{projectSkills(project).map((skill) => <span key={skill}>{skill}</span>)}</div></div></div>{!viewingOwn && projectStatusValue === 'open' && <div className="project-needs"><h3>{PROJECT_NEEDS_HEADING}</h3><p>{projectNeedsText(requiresQuote(employmentTypeOf(project)))}</p></div>}{!viewingOwn && (projectStatusValue === 'closed' ? <p className="closed-project-note">הפרויקט נסגר ולא מקבל הצעות חדשות.</p> : <BidForm project={project.slug} sample={project.sample} employmentType={employmentTypeOf(project)} onSent={() => setSent((old) => old.includes(project.slug) ? old : [...old, project.slug])}/>)}</div>}
    </article>;
