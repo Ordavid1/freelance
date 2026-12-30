@@ -5,7 +5,7 @@ import { firestore } from '@/lib/db/firestore';
 import { applyProjectCreated, invalidateAfterCounter, readHeadhunterForCounter, type CounterOutcome } from '@/lib/db/headhunters';
 import { liveMinisiteHandle, minisiteAfterCounter } from '@/lib/headhunters/pings';
 import { getOpenProject, listFeedProjects, toPublicProject } from '@/lib/db/projects';
-import { onProjectClosed, onProjectPublished, type ProjectEventRecord } from '@/lib/projects/events';
+import { onProjectChanged, onProjectClosed, onProjectPublished, type ProjectEventRecord } from '@/lib/projects/events';
 import { validateImportProvenance, validateProjectInput, type ProjectInput } from '@/lib/projects/validation';
 import { importErrorResponse, ImportError } from '@/lib/imports/errors';
 import { isXPlaceImportEnabled } from '@/lib/imports/flag';
@@ -13,6 +13,7 @@ import type { ProjectImportSource } from '@/lib/imports/types';
 import { matchPublisher } from '@/lib/imports/xplace/publisher-match';
 import { xplaceProjectKey } from '@/lib/imports/xplace/urls';
 import { route } from '@/lib/security/policy';
+import { isSyntheticProject } from '@/lib/seo/publication';
 
 export const runtime = 'nodejs';
 
@@ -163,5 +164,48 @@ export const PATCH = route('project.close', { body: { type: 'json', maxBytes: 4_
     return NextResponse.json({ ok: true, status: 'closed' });
   } catch {
     return NextResponse.json({ error: 'לא הצלחנו לסגור את הפרויקט.' }, { status: 503 });
+  }
+});
+
+// Editing a published project. Only the owner, only while the project is open, and only the same fields the composer
+// publishes, checked by the same validator as create. Status, owner, counters, showcase markers and import provenance
+// are never touched, so an edit cannot turn a project into something it was not (and the headhunter counter, which
+// counts published projects, does not change). Showcase (AI) records and outside listings are not owned by a publisher
+// and are refused.
+export const PUT = route('project.update', { body: { type: 'json', maxBytes: 24_000 } }, async ({ user, body: payload }) => {
+  const body = payload as Record<string, unknown> | null;
+  const slug = body?.slug;
+  if (typeof slug !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(slug)) return NextResponse.json({ error: 'פרטי הפרויקט לא תקינים.' }, { status: 400 });
+  const input = validateProjectInput(body);
+  if (!input.ok) return NextResponse.json({ error: input.error }, { status: 400 });
+  const { title, category, description, budget, deadline, skills, employmentType } = input.value;
+  const changes = { title, category, description, budget, deadline, skills, employmentType, updatedAt: FieldValue.serverTimestamp() };
+  try {
+    const db = firestore();
+    const ref = db.collection('projects').doc(slug);
+    let before: ProjectEventRecord | undefined;
+    let after: ProjectEventRecord | undefined;
+    let minisite: string | null = null;
+    const result = await db.runTransaction(async (transaction) => {
+      before = undefined; after = undefined; minisite = null;
+      const project = await transaction.get(ref);
+      if (!project.exists || project.get('ownerUid') !== user.uid) return 'NOT_FOUND';
+      const data = project.data() as ProjectEventRecord;
+      if (isSyntheticProject(data)) return 'NOT_FOUND';
+      if (data.status !== 'open') return 'UNAVAILABLE';
+      minisite = liveMinisiteHandle(await readHeadhunterForCounter(transaction, user.uid));
+      transaction.update(ref, changes);
+      before = data;
+      after = { ...data, ...changes };
+      return 'UPDATED';
+    });
+    if (result === 'NOT_FOUND') return NextResponse.json({ error: 'הפרויקט לא נמצא.' }, { status: 404 });
+    if (result === 'UNAVAILABLE') return NextResponse.json({ error: 'אפשר לערוך רק פרויקט פתוח.' }, { status: 409 });
+    // A category change moves the project to another category page, so the old one is announced too.
+    if (before && (before as { category?: unknown }).category !== category) onProjectChanged(slug, before, { minisiteHandle: minisite });
+    onProjectChanged(slug, after, { minisiteHandle: minisite });
+    return NextResponse.json({ ok: true, project: toPublicProject(slug, after as Parameters<typeof toPublicProject>[1]) });
+  } catch {
+    return NextResponse.json({ error: 'לא הצלחנו לשמור את השינויים.' }, { status: 503 });
   }
 });

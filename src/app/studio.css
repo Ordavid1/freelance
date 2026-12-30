@@ -47,6 +47,8 @@
 .project-close-action button:hover:not(:disabled){background:#eaf2ca;border-color:#b7c967}
 .project-close-action button:disabled{opacity:.65;cursor:wait}
 .project-close-action [role="alert"]{max-width:100%;font-size:10px;line-height:1.4;color:#a13d2d;background:#fff;border-radius:6px;padding:4px 6px;box-shadow:0 2px 8px #20243810}
+.project-edit-action{padding-bottom:8px}
+.studio-project > .project-composer{margin:0 30px 24px}
 .closed .project-category{padding-left:30px}
 .closed .expand-project h2{margin-bottom:12px}
 .bid-comparison{padding:24px 30px 28px;background:#fcfcfa}

@@ -18,6 +18,8 @@ export const actionLimits = {
   'billing.checkout': [{ windowMs: 10 * MINUTE, max: 5 }, { windowMs: DAY, max: 30 }],
   'billing.confirm': [{ windowMs: 10 * MINUTE, max: 30 }, { windowMs: DAY, max: 200 }],
   'project.create': [{ windowMs: 10 * MINUTE, max: 5 }, { windowMs: DAY, max: 30 }],
+  // Edits of an already published project: a publisher fixes a typo or budget a few times, never in bulk.
+  'project.update': [{ windowMs: 10 * MINUTE, max: 20 }, { windowMs: DAY, max: 100 }],
   'proposal.create': [{ windowMs: 10 * MINUTE, max: 10 }, { windowMs: DAY, max: 100 }],
   'message.send': [{ windowMs: MINUTE, max: 30 }, { windowMs: DAY, max: 1000 }],
   'source.upload': [{ windowMs: 10 * MINUTE, max: 10 }, { windowMs: DAY, max: 50 }],
