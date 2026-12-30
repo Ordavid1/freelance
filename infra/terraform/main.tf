@@ -416,7 +416,7 @@ resource "google_cloud_run_v2_service" "engine" {
       }
       env {
         name  = "VERTEX_MODEL_ID"
-        value = "gemini-3.8-flash"
+        value = "gemini-helium"
       }
       env {
         name  = "GOOGLE_GENAI_USE_ENTERPRISE"

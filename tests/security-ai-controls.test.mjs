@@ -24,9 +24,9 @@ test('AI emergency switch stops calls before constructing a provider request', a
 test('AI requests have a default output budget and preserve explicit profile budgets', async () => {
   const { ai, calls } = fixture('true');
   await ai.generateWithVertex('brief');
-  await ai.generateWithVertex('profile', { maxOutputTokens: 16384 });
-  assert.equal(calls[0].config.maxOutputTokens, 4096);
-  assert.equal(calls[1].config.maxOutputTokens, 16384);
+  await ai.generateWithVertex('triage', { maxOutputTokens: 4096 });
+  assert.equal(calls[0].config.maxOutputTokens, 16384);
+  assert.equal(calls[1].config.maxOutputTokens, 4096);
 });
 test('an incomplete answer throws a typed VertexIncompleteError with the finish reason and token counts', async () => {
   const ai = loadModule('src/lib/ai.ts', { env: { GOOGLE_CLOUD_PROJECT: 'test-project', AI_GENERATION_ENABLED: 'true' }, stubs: {

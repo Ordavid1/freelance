@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { buildSourcePrompt, groundDraftLinks, groundingIndex, MAX_SOCIAL_SOURCES, STORED_SOCIAL_PROVIDERS, profileResponseSchema, profileSystemInstruction, PROFILE_PROMPT_VERSION, SOCIAL_SOURCE_PROVIDERS, validateProfileDraft, type SocialSourceProvider } from '@/lib/profile-generation';
 import { NextResponse } from 'next/server';
-import { generateWithVertex, isVertexConfigured, safePublicUrl, type VertexDiagnostics } from '@/lib/ai';
+import { generateWithVertex, isVertexConfigured, vertexModelId, safePublicUrl, type VertexDiagnostics } from '@/lib/ai';
 import { firestore } from '@/lib/db/firestore';
 import { userUploadsBucket } from '@/lib/db/storage';
 import { getMembershipAccess } from '@/lib/membership/access';
@@ -126,7 +126,7 @@ export const POST = route('ai.profile', { body: { type: 'form', maxBytes: 256 * 
   const log = (status: string, output?: unknown) => console.info(JSON.stringify({
     severity: status === 'success' ? 'INFO' : 'WARNING', 'logging.googleapis.com/trace': trace,
     event: 'profile_generation', requestId, status, promptVersion: PROFILE_PROMPT_VERSION,
-    model: process.env.VERTEX_MODEL_ID || 'gemini-3.8-flash', durationMs: Date.now() - startedAt,
+    model: vertexModelId(), durationMs: Date.now() - startedAt,
     input: { documents: sourceIds.length, attachmentBytes: fileParts.map(file => Buffer.byteLength(file.data, 'base64')), urls: urls.length, socialProviders: socialSources.map(s => s.provider), sha256: hash({ sourceManifest, files: fileParts }) },
     outputSha256: output ? hash(output) : undefined, linkGuard,
     vertex: diagnostics ? { ...diagnostics, urls: diagnostics.urls.map(item => ({ urlSha256: hash(item.url), status: item.status })) } : undefined,

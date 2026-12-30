@@ -10,7 +10,7 @@ registerHooks({ resolve(specifier, context, next) {
 let vertexConfigured = true;
 const validOutput = (patch = {}) => ({ category: 'sales', urgency: 'normal', language: 'he', summary: 'Asks about membership price.', needsHuman: false, reasons: [], draft: 'שלום! המחיר לחברות הוא ₪', ...patch });
 const generate = mock.fn(async () => validOutput());
-await mock.module('../src/lib/ai.ts', { namedExports: { generateWithVertex: generate, isVertexConfigured: () => vertexConfigured } });
+await mock.module('../src/lib/ai.ts', { namedExports: { generateWithVertex: generate, isVertexConfigured: () => vertexConfigured, vertexModelId: () => 'test-model' } });
 // Site-wide budget and kill switch (security/rate-limit.ts, security/runtime-switch.ts) are covered by their own tests.
 let budget = { status: 'ok' };
 const budgetCalls = [];
