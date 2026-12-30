@@ -41,8 +41,8 @@ export function oauthStubs(db, membership) {
 
 // `oauth` (optional) runs the real OAuth check of /mcp over the given fake Firestore and membership reader; without it every
 // request is made by TEST_USER, so the tests of the tools, resources and prompts do not repeat the sign-in.
-export function loadMcp({ projects = [], details = null, agencies = [], enabled = true, env = {}, oauth = null } = {}) {
-  const state = { projects, details, agencies, enabled, cached: [], agencyReads: 0 };
+export function loadMcp({ projects = [], details = null, agencies = [], external = { enabled: false, items: [], sources: [] }, enabled = true, env = {}, oauth = null } = {}) {
+  const state = { projects, details, agencies, external, enabled, cached: [], agencyReads: 0, externalReads: 0 };
   const burst = loadModule('src/lib/security/burst-limit.ts');
   const sdk = path => nodeRequire(`@modelcontextprotocol/sdk/${path}`);
   const siteEnv = { NEXT_PUBLIC_SITE_URL: SITE, ...env };
@@ -58,6 +58,7 @@ export function loadMcp({ projects = [], details = null, agencies = [], enabled 
       listOpenProjects: async () => { if (state.readError) throw new Error('firestore password=hunter2 at /srv/db.ts:9'); return state.projects; },
       getDiscoverableProject: async slug => (state.details ?? state.projects).find(item => item.slug === slug) ?? null,
     },
+    '@/lib/db/external-projects': { listExternalProjectsForMcp: async () => { state.externalReads += 1; return state.external; } },
     '@/lib/seo/headhunters': { indexableHeadhunterPages: async () => { state.agencyReads += 1; return state.agencies; } },
     '@/lib/security/runtime-switch': { featureEnabled: async feature => feature === 'mcp' && state.enabled },
     '@/lib/security/burst-limit': burst,
@@ -122,7 +123,7 @@ export async function exerciseEverything(mcp, { slugs = [], queries = [] } = {})
   for (const args of search) keep(`search_projects ${JSON.stringify(args)}`, await callTool(mcp, 'search_projects', args));
   const listed = (await callTool(mcp, 'search_projects', { limit: 20 })).data?.projects ?? [];
   for (const slug of [...listed.map(item => item.slug), ...slugs]) keep(`get_project ${slug}`, await callTool(mcp, 'get_project', { slug }));
-  for (const [name, args] of [['list_categories', {}], ['list_skills', {}], ['list_skills', { category: 'design' }], ['list_guides', {}], ['get_platform_facts', {}], ['list_agencies', {}]]) keep(name, await callTool(mcp, name, args));
+  for (const [name, args] of [['list_categories', {}], ['list_skills', {}], ['list_skills', { category: 'design' }], ['list_guides', {}], ['get_platform_facts', {}], ['list_agencies', {}], ['search_external_projects', {}]]) keep(name, await callTool(mcp, name, args));
   const guides = (await callTool(mcp, 'list_guides')).data.guides;
   for (const guide of guides) keep(`get_guide ${guide.slug}`, await callTool(mcp, 'get_guide', { slug: guide.slug }));
   const resources = (await result(mcp, 'resources/list')).resources;
