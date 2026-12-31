@@ -36,6 +36,7 @@ test('footer renders every link group from the registry with resolvable links an
   assert.doesNotMatch(html, /<ul><\/ul>/);
   assert.doesNotMatch(html, /<h[1-6]/, 'the footer does not add headings to the page outline');
   assert.match(html, /aria-labelledby="footer-categories"/);
+  assert.match(html, /<p class="site-footer-credit"><a href="https:\/\/orda-studio\.dev\/">/, 'the maker credit is a plain, followable link');
 });
 
 test('footer shows indexable skills only, capped, and the guide group is capped too', () => {

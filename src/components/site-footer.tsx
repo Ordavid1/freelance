@@ -49,6 +49,7 @@ export async function SiteFooter() {
           <ul>{group.links.map((item) => <li key={item.href}>{item.href.startsWith('mailto:') ? <a href={item.href}>{item.label}</a> : <Link href={item.href}>{item.label}</Link>}</li>)}</ul>
         </nav>)}
       </div>
+      <p className="site-footer-credit"><a href="https://orda-studio.dev/">נבנה על ידי אור דוד · <span lang="en" dir="ltr">ORDA</span></a></p>
     </div>
   </footer>;
 }
